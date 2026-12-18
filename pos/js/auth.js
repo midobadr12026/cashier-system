@@ -167,8 +167,9 @@ async function restoreRemember(){
       try{ doLogout(); }catch(_){}
     });
   }
-  var v = r.view || "pos";
-  if(v !== "pos"){ try{ switchView(v); }catch(e){} }
+  /* الواجهة الرئيسية بعد الدخول أو إعادة التحميل هي الكاشير دايماً،
+     مش آخر صفحة كان مفتوح عليها */
+  try{ switchView("pos"); }catch(e){}
   return true;
 }
 

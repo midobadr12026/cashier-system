@@ -1,6 +1,7 @@
 import { auditRecord, claimRegister, deviceId, ensureInvoiceBlock, instanceId, flushOutbox, isCloud, loadCustomers, loadProducts, outboxPut, refreshPending, sbRpc, snapshotNow } from "../api.js";
 import { requireManager } from "../auth.js";
 import { S } from "../config.js";
+import * as PM from "../paymethods.js";
 import { dbAll, dbPut, idbReq, idbTx, metaGet, metaSet } from "../db.js";
 import { PAY_METHODS, calcTotals, lineTotal, payLabel, vatBp, vatMode, vatPctLabel } from "../money.js";
 import { linePromo, promoTotal } from "../promo.js";
@@ -407,19 +408,20 @@ function renderCustPicker(){
 function payPlan(tot){
   var total = (tot && tot.total) || 0;
   if(!S.split){
-    var m = S.pay || "cash";
+    var mid = S.pay || "cash";
+    var m = PM.bucketOf(mid);
     if(m === "cash"){
       var tendered = parseMoney($("paidInput").value);
       if(tendered <= 0) tendered = total;
       if(tendered < total) return { error:"المبلغ المدفوع أقل من الإجمالي." };
-      return { list:[{method:"cash", amount:total}], method:"cash", paid:tendered,
+      return { list:[{method:"cash", amount:total}], method:"cash", mid:mid, paid:tendered,
                change:tendered-total, assigned:total };
     }
     if(m === "credit"){
       if(!selectedCustomer()) return { error: ($("saleCustomer") && $("saleCustomer").value) ? "العميل اللي مختاره مش تابع للمحل ده — اختار عميل تاني." : "البيع بالآجل محتاج اختيار عميل." };
-      return { list:[{method:"credit", amount:total}], method:"credit", paid:0, change:0, assigned:total, credit:total };
+      return { list:[{method:"credit", amount:total}], method:"credit", mid:mid, paid:0, change:0, assigned:total, credit:total };
     }
-    return { list:[{method:m, amount:total}], method:m, paid:total, change:0, assigned:total, credit:0 };
+    return { list:[{method:m, amount:total}], method:m, mid:mid, paid:total, change:0, assigned:total, credit:0 };
   }
   var raw = readSplitInputs(), sum = 0;
   ["cash","card","visa","wallet","credit"].forEach(function(k){
@@ -589,6 +591,7 @@ async function commitSale(tot, plan, sid){
   });
   var sale = { id:saleId, store_id:S.store.id, register_id:reg, invoice_no:0, type:"sale", ref_invoice_id:null,
     shift_id:S.shift.id, cashier_id:S.user.id, cashier_name:S.user.name, pay_method:plan.method,
+    mid:(plan.mid || (S.split ? null : S.pay) || null),
     payments:plan.list,
     subtotal:tot.subtotal, discount:tot.disc, vat:tot.vat, vat_bp:vatBp(), vat_mode:vatMode(),
     total:tot.total, paid:plan.paid, change:plan.change, created_at:now, void:false, synced:!isCloud(),

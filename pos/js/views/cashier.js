@@ -1,4 +1,5 @@
 import { S } from "../config.js";
+import * as PM from "../paymethods.js";
 import { $, esc, fmtP, qtyLabel, toast } from "../util.js";
 import { renderCart, setPayMethod, setSplitMode, updateChange } from "./cart.js";
 
@@ -91,11 +92,26 @@ function addToCart(pid, milli){
 
 var payBtns = document.querySelectorAll(".pay-btn");
 
-
-for(var pb=0;pb<payBtns.length;pb++){
-  payBtns[pb].addEventListener("click", function(){
-    setPayMethod(this.getAttribute("data-pay"));
+/* أزرار الدفع بتترسم من قائمة طرق الدفع المحفوظة، والضغط بيتفهم بالتفويض
+   عشان الأزرار الجديدة تشتغل من غير ما نربط كل زرار لوحده. */
+var payWrap = document.getElementById("payMethods");
+if(payWrap){
+  payWrap.addEventListener("click", function(e){
+    var b = e.target.closest(".pay-btn");
+    if(!b) return;
+    setPayMethod(b.getAttribute("data-pay"));
   });
+}
+
+function renderPayButtons(){
+  var wrap = document.getElementById("payMethods");
+  if(!wrap) return;
+  var ms = PM.activeMethods();
+  wrap.innerHTML = ms.map(function(m){
+    return '<button type="button" class="pay-btn'+(S.pay===m.id?" active":"")+'" data-pay="'+esc(m.id)+'">'
+      + (m.icon||"•") + ' ' + esc(m.name) + '</button>';
+  }).join("");
+  payBtns = wrap.querySelectorAll(".pay-btn");
 }
 
 var splitBtn = $("splitToggle");
@@ -104,4 +120,4 @@ if(splitBtn) splitBtn.addEventListener("click", function(){ setSplitMode(!S.spli
 var splitIns = document.querySelectorAll(".split-in");
 for(var si=0;si<splitIns.length;si++) splitIns[si].addEventListener("input", function(){ updateChange(); });
 
-export { renderCats, renderProducts, prodById, addToCart, payBtns };
+export { renderCats, renderProducts, prodById, addToCart, payBtns, renderPayButtons };

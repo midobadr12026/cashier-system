@@ -3,6 +3,7 @@ import { dbAll } from "./db.js";
 import { $, dateStr, esc, fmtN, fmtP, fmtPnum, qtyLabel, timeStr, toast } from "./util.js";
 import { todaySales } from "./views/reports.js";
 import { payLabel, salePayments } from "./money.js";
+import * as PM from "./paymethods.js";
 import { printDoc } from "./print.js";
 import { shiftTotals } from "./views/shift.js";
 
@@ -44,7 +45,7 @@ function receiptHTML(sale, items){
     +(sale.promo_disc ? '<div class="r"><span>خصم العروض</span><span>-'+fmtPnum(sale.promo_disc)+'</span></div>' : '')
     +'<div class="r vatline"><span>ض.ق.م ('+((sale.vat_bp||0)/100).toLocaleString("ar-EG",{maximumFractionDigits:2})+'٪'+(sale.vat_mode==="included"?" مشمولة":"")+')</span><span>'+fmtPnum(sale.vat)+'</span></div>'
     +'<div class="tot r"><span>'+(sale.type==="return"?"المبلغ المسترد":"الإجمالي")+'</span><span>'+fmtPnum(sale.total)+' ج</span></div>'
-    +'<div class="r"><span>طريقة الدفع</span><span>'+payLabel(sale.pay_method)+'</span></div>'
+    +'<div class="r"><span>طريقة الدفع</span><span>'+esc(sale.mid ? PM.label(sale.mid) : payLabel(sale.pay_method))+'</span></div>'
     +(sale.customer_name ? '<div class="r"><span>العميل</span><span>'+esc(sale.customer_name)+'</span></div>' : '')
     +(sale.credit_amount>0 ? '<div class="r"><span>'+(sale.type==="return"?"آجل اتخصم من المستحق":"آجل على العميل")+'</span><span>'+fmtPnum(sale.credit_amount)+'</span></div>' : '')
     +(sale.customer_balance!=null ? '<div class="r"><span>المستحق بعد الفاتورة</span><span>'+fmtPnum(sale.customer_balance)+'</span></div>' : '')

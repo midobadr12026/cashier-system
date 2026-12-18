@@ -130,6 +130,18 @@ export { boot };
   var cb   = document.getElementById("cartBar");
   if(!side || !bar || !bd) return;
 
+  var MQ = window.matchMedia("(max-width:760px)");
+  function isPhone(){ return MQ.matches; }
+  var appEl = document.getElementById("app");
+  function syncNav(){
+    var authed = appEl && !appEl.classList.contains("hidden");
+    bar.style.display = (authed && isPhone()) ? "flex" : "none";
+  }
+  if(MQ.addEventListener) MQ.addEventListener("change", syncNav);
+  else if(MQ.addListener) MQ.addListener(syncNav);
+  setInterval(syncNav, 400);
+  syncNav();
+
   function openDrawer(on){
     side.classList.toggle("open", on);
     bd.classList.toggle("hidden", !on);
@@ -160,8 +172,9 @@ export { boot };
     var pos = document.getElementById("view-pos");
     var onPos = pos && !pos.classList.contains("hidden");
     var n = (S && S.cart) ? S.cart.length : 0;
-    if(!onPos || !n){ cb.classList.add("hidden"); return; }
+    if(!onPos || !n || !isPhone()){ cb.classList.add("hidden"); cb.style.display = "none"; return; }
     cb.classList.remove("hidden");
+    cb.style.display = "flex";
     cnt.textContent = n;
     var g = document.getElementById("tGrand");
     tot.textContent = g ? g.textContent : "";
@@ -192,6 +205,7 @@ export { boot };
     var authed = !appEl.classList.contains("hidden");
     document.body.classList.toggle("no-app-chrome", !authed);
     if(!authed){
+      var nb = document.getElementById("mobileBar"); if(nb) nb.style.display = "none";
       var side = document.querySelector(".sidebar");
       if(side && side.classList.contains("open")){ side.classList.remove("open"); }
       var bd = document.getElementById("drawerBackdrop");
@@ -201,3 +215,9 @@ export { boot };
   sync();
   setInterval(sync, 300);
 })();
+
+/* تحميل طرق الدفع المحفوظة قبل أول رسم لأزرار الدفع */
+import("./paymethods.js").then(function(PM){
+  return PM.loadMethods().then(function(){ return import("./views/cashier.js"); })
+    .then(function(C){ if(C && C.renderPayButtons) C.renderPayButtons(); });
+}).catch(function(){});

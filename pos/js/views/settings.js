@@ -7,6 +7,8 @@ import { renderPrintPanel } from "../print.js";
 import { renderAll } from "../router.js";
 import { $, esc, fmtN, genModal, isoDay, makeHash, toast, uid } from "../util.js";
 import { renderCart } from "./cart.js";
+import * as PM from "../paymethods.js";
+import { renderPayButtons } from "./cashier.js";
 import { renderShiftChip } from "./shift.js";
 
 
@@ -216,6 +218,7 @@ function renderSettings(){
   renderPrintPanel();
   renderBackupPanel();
   renderRegistersPanel().catch(function(){});
+  renderPayMethodsPanel().catch(function(){});
 }
 
 document.querySelectorAll(".tab[data-mode]").forEach(function(b){
@@ -320,3 +323,108 @@ $("schemaBtn").addEventListener("click", function(){
 });
 
 export { renderSettings };
+
+
+/* ------------------- طرق الدفع ------------------- */
+var _PM_BUCKETS = PM.BUCKETS;
+
+async function renderPayMethodsPanel(){
+  await PM.loadMethods();
+  var host = $("view-settings");
+  if(!host) return;
+  var card = $("payMethodsPanel");
+  if(!card){
+    card = document.createElement("div");
+    card.id = "payMethodsPanel";
+    card.className = "card";
+    card.style.marginBottom = "16px";
+    host.appendChild(card);
+  }
+  function rowHtml(m,i,n){
+    var opts = _PM_BUCKETS.map(function(b){
+      return '<option value="'+b.id+'"'+(m.bucket===b.id?" selected":"")+'>'+esc(b.name)+(b.credit?" (على حساب العميل)":(b.drawer?" (كاش في الدرج)":""))+'</option>';
+    }).join("");
+    return '<div class="pm-row" data-i="'+i+'" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line)">'
+      + '<input class="pm-name" data-i="'+i+'" value="'+esc(m.name)+'" style="flex:1;min-width:140px" />'
+      + '<select class="pm-bucket" data-i="'+i+'" style="min-width:150px">'+opts+'</select>'
+      + '<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" class="pm-active" data-i="'+i+'"'+(m.active!==false?" checked":"")+' /> مفعّلة</label>'
+      + '<button type="button" class="btn-ghost btn-sm pm-up" data-i="'+i+'"'+(i===0?" disabled":"")+'>↑</button>'
+      + '<button type="button" class="btn-ghost btn-sm pm-down" data-i="'+i+'"'+(i===n-1?" disabled":"")+'>↓</button>'
+      + '<button type="button" class="btn-ghost btn-sm pm-del" data-i="'+i+'" title="حذف">✕</button>'
+      + '</div>';
+  }
+  function draw(){
+    var ms = PM.list();
+    card.innerHTML = '<h3 style="margin-top:0">طرق الدفع</h3>'
+      + '<p class="hint-line">دي الطرق اللي بتظهر للكاشير في شاشة الدفع. تقدر تضيف طريقة وتغيّر اسمها وترتّبها وتوقفها. كل طريقة بتربط بحساب من الخمسة (نقدي / شبكة / فيزا / محفظة / آجل) عشان الدرج والوردية والتقارير تتحسب صح — «نقدي» هو الوحيد اللي بيتحسب كاش في الدرج، و«آجل» هو اللي بيروح على حساب العميل.</p>'
+      + '<div id="pmRows">' + ms.map(function(m,i){ return rowHtml(m,i,ms.length); }).join("") + '</div>'
+      + '<div class="toolbar" style="margin-top:10px"><button type="button" class="btn-green btn-sm" id="pmAdd">+ طريقة دفع جديدة</button></div>';
+    bind();
+  }
+  function collect(){
+    var ms = PM.list().slice();
+    card.querySelectorAll(".pm-row").forEach(function(r){
+      var i = Number(r.getAttribute("data-i"));
+      if(!ms[i]) return;
+      ms[i].name = r.querySelector(".pm-name").value;
+      ms[i].bucket = r.querySelector(".pm-bucket").value;
+      ms[i].active = r.querySelector(".pm-active").checked;
+    });
+    return ms;
+  }
+  async function commit(ms){
+    await PM.saveMethods(ms);
+    renderPayButtons();
+    try{ renderCart(); }catch(e){}
+    draw();
+  }
+  function bind(){
+    card.querySelectorAll(".pm-name").forEach(function(inp){
+      inp.addEventListener("change", function(){ commit(collect()); });
+    });
+    card.querySelectorAll(".pm-bucket").forEach(function(sel){
+      sel.addEventListener("change", function(){ commit(collect()); });
+    });
+    card.querySelectorAll(".pm-active").forEach(function(chk){
+      chk.addEventListener("change", function(){
+        var ms = collect();
+        var idx = Number(chk.getAttribute("data-i"));
+        if(ms[idx] && ms[idx].active === false && ms.filter(function(x){ return x.active!==false; }).length === 0){
+          chk.checked = true; toast("لازم طريقة دفع واحدة مفعّلة على الأقل."); return;
+        }
+        commit(ms);
+      });
+    });
+    card.querySelectorAll(".pm-up").forEach(function(b){
+      b.addEventListener("click", function(){
+        var ms = collect(), i = Number(b.getAttribute("data-i"));
+        if(i<=0) return; var t = ms[i-1]; ms[i-1] = ms[i]; ms[i] = t; commit(ms);
+      });
+    });
+    card.querySelectorAll(".pm-down").forEach(function(b){
+      b.addEventListener("click", function(){
+        var ms = collect(), i = Number(b.getAttribute("data-i"));
+        if(i>=ms.length-1) return; var t = ms[i+1]; ms[i+1] = ms[i]; ms[i] = t; commit(ms);
+      });
+    });
+    card.querySelectorAll(".pm-del").forEach(function(b){
+      b.addEventListener("click", function(){
+        var ms = collect(), i = Number(b.getAttribute("data-i"));
+        var m = ms[i]; if(!m) return;
+        if(ms.length<=1){ toast("لازم طريقة دفع واحدة على الأقل."); return; }
+        var used = false;
+        try{ used = (S.cart||[]).some(function(){ return false; }); }catch(e){}
+        if(!confirm("حذف طريقة الدفع «"+m.name+"»؟ الفواتير القديمة مش هتتأثر.")) return;
+        ms.splice(i,1);
+        commit(ms);
+      });
+    });
+    var add = $("pmAdd");
+    if(add) add.addEventListener("click", function(){
+      var ms = collect();
+      ms.push({ id:PM.newMethodId(), name:"طريقة جديدة", icon:"•", bucket:"visa", active:true });
+      commit(ms);
+    });
+  }
+  draw();
+}
