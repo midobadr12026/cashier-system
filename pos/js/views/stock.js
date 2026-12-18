@@ -48,12 +48,10 @@ async function loadBatches(pid){
 
 function renderBatches(){
   $("stkBatches").innerHTML = BATCHES.map(function(b){
-    var exp = b.expiry ? String(b.expiry).slice(0,10) : "—";
-    var late = b.expiry && new Date(b.expiry) < new Date(isoDay(new Date()));
-    return '<tr><td>'+esc(b.batch_no||"—")+'</td><td dir="ltr">'+exp+'</td>'
+    return '<tr><td>'+esc(b.batch_no||"—")+'</td>'
       + '<td>'+qtyLabel(b.qty_milli,"piece")+'</td><td>'+fmtP(b.unit_cost)+'</td>'
-      + '<td>'+(late?'<span class="badge low">منتهي</span>':'')+'</td></tr>';
-  }).join("") || '<tr><td colspan="5" class="empty-note">اختار صنف لعرض التشغيلات.</td></tr>';
+      + '<td></td></tr>';
+  }).join("") || '<tr><td colspan="4" class="empty-note">اختار صنف لعرض التشغيلات.</td></tr>';
 }
 
 $("stkSearch").addEventListener("input", renderPick);
@@ -102,32 +100,6 @@ function renderMoves(){
 }
 
 $("stkRun").addEventListener("click", loadMoves);
-
-
-/* ---- تقرير الصلاحية ---- */
-
-async function loadExpiry(){
-  if(!online()){ EXP=null; renderExpiry(); return; }
-  try{ EXP = await sbRpc("pos_report_expiry", { p_token:S.sbToken, p_days:Number($("expDays").value)||30 }); }
-  catch(e){ EXP = null; }
-  renderExpiry();
-}
-
-function renderExpiry(){
-  if(!EXP){
-    $("expExpired").innerHTML = '<tr><td colspan="4" class="empty-note">محتاج اتصال.</td></tr>';
-    $("expSoon").innerHTML = "";
-    return;
-  }
-  var row = function(b){
-    return '<tr><td>'+esc(b.product)+'</td><td>'+esc(b.batch_no||"—")+'</td>'
-      + '<td dir="ltr">'+String(b.expiry||"—").slice(0,10)+'</td><td>'+qtyLabel(b.qty_milli,"piece")+'</td></tr>';
-  };
-  $("expExpired").innerHTML = (EXP.expired||[]).map(row).join("") || '<tr><td colspan="4" class="empty-note">مفيش منتهي.</td></tr>';
-  $("expSoon").innerHTML = (EXP.soon||[]).map(row).join("") || '<tr><td colspan="4" class="empty-note">مفيش حاجة قريبة الانتهاء.</td></tr>';
-}
-
-$("expRun").addEventListener("click", loadExpiry);
 
 
 /* ---- التحويلات ---- */

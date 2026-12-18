@@ -25,13 +25,6 @@ async function loadUsers(){
 }
 
 
-function managerRoleId(){
-  var m = (ROLES||[]).filter(function(r){ return r.key === "manager"; })[0];
-  if(m) return m.id;
-  var any = (ROLES||[])[0];
-  return any ? any.id : "";
-}
-
 function roleOptions(sel){
   if(!ROLES.length) return '<option value="">مفيش أدوار متاحة</option>';
   return ROLES.map(function(r){
@@ -42,21 +35,22 @@ function roleOptions(sel){
 
 function renderUsers(){
   if(!can("manage_users")){
-    $("usersBody").innerHTML = '<tr><td colspan="4" class="empty-note">مالكش صلاحية إدارة المستخدمين.</td></tr>';
+    $("usersBody").innerHTML = '<tr><td colspan="5" class="empty-note">مالكش صلاحية إدارة المستخدمين.</td></tr>';
     $("usersNote").innerHTML = "";
     return;
   }
   if(!online()){
     $("usersNote").innerHTML = '<div class="notice">إدارة المستخدمين بتحتاج اتصال بالإنترنت — الشاشة دي بتعدّل حسابات على السيرفر.</div>';
-    $("usersBody").innerHTML = '<tr><td colspan="4" class="empty-note">مفيش اتصال.</td></tr>';
+    $("usersBody").innerHTML = '<tr><td colspan="5" class="empty-note">مفيش اتصال.</td></tr>';
     return;
   }
   $("usersNote").innerHTML = "";
   // القايمة دايماً من أدوار المحل الحالية (أي دور جديد أو اسم متغيّر يظهر هنا فوراً)
-  $("uRole").innerHTML = roleOptions(managerRoleId());
+  $("uRole").innerHTML = roleOptions($("uRole").value || null);
   $("usersBody").innerHTML = USERS.map(function(u){
     return '<tr>'
       + '<td><b>'+esc(u.name)+'</b>'+(u.active?'':' <span class="badge low">موقوف</span>')+'</td>'
+      + '<td>'+esc(u.role_name||"")+'</td>'
       + '<td>'+(u.active?'<span class="badge ok">شغال</span>':'<span class="badge warn">موقوف</span>')+'</td>'
       + '<td style="direction:ltr;text-align:right"><span class="mini">'+esc(String(u.id).slice(0,8))+'</span></td>'
       + '<td style="white-space:nowrap">'
@@ -64,7 +58,7 @@ function renderUsers(){
       +   '<button class="btn-ghost btn-sm" data-upin="'+esc(u.id)+'">تصفير الرقم السري</button> '
       +   '<button class="btn-ghost btn-sm" data-utog="'+esc(u.id)+'">'+(u.active?'إيقاف':'تشغيل')+'</button>'
       + '</td></tr>';
-  }).join("") || '<tr><td colspan="4" class="empty-note">مفيش مستخدمين.</td></tr>';
+  }).join("") || '<tr><td colspan="5" class="empty-note">مفيش مستخدمين.</td></tr>';
 
   var bs = document.querySelectorAll("[data-uedit],[data-upin],[data-utog]");
   for(var i=0;i<bs.length;i++){
@@ -83,7 +77,7 @@ function renderUsers(){
           toast("اتغيّر الرقم السري لـ "+u.name);
         } else {
           $("uName").value = u.name;
-          $("uRole").innerHTML = roleOptions(managerRoleId());
+          $("uRole").innerHTML = roleOptions(u.role_id);
           $("uPin").value = "";
           $("userEditId").value = u.id;
           $("userFormTitle").textContent = "تعديل مستخدم: " + u.name;
@@ -94,18 +88,17 @@ function renderUsers(){
       } catch(e){ toast("مقدرناش: "+(e.message||e)); }
     });
   }
-  if(!$("uRole").options.length || !$("uRole").value) $("uRole").innerHTML = roleOptions(managerRoleId());
+  if(!$("uRole").options.length || !$("uRole").value) $("uRole").innerHTML = roleOptions($("uRole").value || null);
 }
 
 
 $("userAddForm").addEventListener("submit", async function(e){
   e.preventDefault();
   var id = $("userEditId").value || null;
-  // مفيش أدوار ولا صلاحيات: كل مستخدم بيتعمل بصلاحية مدير كاملة
-  var payload = { name:$("uName").value.trim(), role_id:($("uRole").value || managerRoleId()), pin:$("uPin").value.trim() || null };
+  var payload = { name:$("uName").value.trim(), role_id:$("uRole").value, pin:$("uPin").value.trim() || null };
   if(id) payload.id = id;
   if(!payload.name) return toast("اسم المستخدم مطلوب");
-  if(!payload.role_id) return toast("مفيش دور جاهز على السيرفر — جرّب تحدّث الصفحة.");
+  if(!payload.role_id) return toast("اختار الدور");
   if(!id && !payload.pin) return toast("الرقم السري مطلوب للمستخدم الجديد");
   try{
     await sbRpc("pos_user_save", { p_token:S.sbToken, p_payload:payload });

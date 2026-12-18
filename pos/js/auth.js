@@ -7,10 +7,12 @@ import { openUserLogin, showStoreLogin } from "./views/setup.js";
 
 
 
-/* مفيش صلاحيات: كل الأزرار ظاهرة للكل */
+/* نظهر بس الأزرار اللي المستخدم عنده صلاحيتها */
 function applyPermUI(){
   var els = document.querySelectorAll("[data-perm]");
-  for(var i=0;i<els.length;i++) els[i].classList.remove("hidden");
+  for(var i=0;i<els.length;i++){
+    els[i].classList.toggle("hidden", !can(els[i].getAttribute("data-perm")));
+  }
 }
 
 
@@ -25,7 +27,7 @@ async function startSession(){
   ["bootScreen","setupScreen","storeLogin","userLogin","recoverScreen","lockScreen"].forEach(function(id){ var el=$(id); if(el) el.classList.add("hidden"); });
   $("app").classList.remove("hidden");
   $("sideStoreName").textContent = S.store.name;
-  $("sideUserName").textContent = S.user.name;
+  $("sideUserName").textContent = S.user.name + " · " + (S.user.role==="manager"?"مدير المحل":"كاشير");
   $("userChip").textContent = "👤 " + S.user.name + (S.user.role==="manager"?" (مدير)":" (كاشير)");
   /* التطبيق ظاهر خلاص بالبيانات المحفوظة: أي نداء سيرفر هنا بسقف زمني
      عشان شبكة بطيئة أو سيرفر واقع مايسيبش الشاشة فاضية */
@@ -205,25 +207,13 @@ function setPinCancel(fn){ pinCancelCb = fn; }
 
 
 function requireManager(note, cb, force){
-  // مفيش صلاحيات ولا أرقام سر مدير: بنعدّي على طول.
-  // لو العملية محتاجة موافقة على السيرفر، بنجيبها بصمت (approval) بدل ما نطلب PIN.
-  if(isCloud() && S.sbToken && navigator.onLine){
-    var ops = window.__posApprOps || null;
-    sbRpc("pos_verify_manager", { p_token:S.sbToken, p_pin:"", p_ops:(ops && ops.length ? ops : null) })
-      .then(function(r){
-        if(r && r.ok){
-          S.approval = r.approval || null;
-          S.approvalsByOp = {};
-          (r.approvals||[]).forEach(function(x){ S.approvalsByOp[x.op_id] = x.token; });
-          window.__posApprOps = null;
-          S.managerUntil = Date.now()+10*60000;
-          cb();
-        } else { toast("مقدرناش نجيب الموافقة"); }
-      })
-      .catch(function(err){ toast("مقدرناش نجيب الموافقة: "+(err.message||err)); });
-    return;
-  }
-  cb();
+  if(!force && isManagerNow()){ cb(); return; }
+  pinCb = cb;
+  $("pinModalNote").textContent = note || "";
+  $("pinModalErr").classList.add("hidden");
+  $("mgrPin").value = "";
+  $("pinModal").classList.remove("hidden");
+  setTimeout(function(){ $("mgrPin").focus(); },50);
 }
 
 $("pinModalCancel").addEventListener("click", function(){

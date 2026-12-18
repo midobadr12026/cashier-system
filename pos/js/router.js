@@ -8,6 +8,7 @@ import { renderInventory } from "./views/inventory.js";
 import { renderReports } from "./views/reports.js";
 import { renderSettings } from "./views/settings.js";
 import { renderUsersView } from "./views/users.js";
+import { renderRolesView } from "./views/roles.js";
 import { renderPromotionsView } from "./views/promotions.js";
 import { renderPurchasesView } from "./views/purchases.js";
 import { renderSuppliersView } from "./views/suppliers.js";
@@ -19,16 +20,24 @@ import { renderShift, renderShiftBanner, renderShiftChip } from "./views/shift.j
 
 /* ===================== التنقل ===================== */
 
-var VIEW_TITLES = { pos:"الكاشير", customers:"العملاء", inventory:"المخزون", suppliers:"الموردين", purchases:"المشتريات", stock:"حركة المخزون", reports:"التقارير", shift:"الورديات", audit:"سجل التعديلات" , users:"المستخدمون", promotions:"العروض والتسعير", settings:"الإعدادات" };
+var VIEW_TITLES = { pos:"الكاشير", customers:"العملاء", inventory:"المخزون", suppliers:"الموردين", purchases:"المشتريات", stock:"حركة المخزون", reports:"التقارير", shift:"الورديات", audit:"سجل التعديلات", users:"المستخدمون", roles:"الأدوار والصلاحيات", promotions:"العروض والتسعير", settings:"الإعدادات" };
 
 
 function switchView(v){
+  var btn = document.querySelector('#mainNav .nav-btn[data-view="'+v+'"]');
+  var perm = btn && btn.getAttribute("data-perm");
+  if(perm && !can(perm)){ toast("مالكش صلاحية الصفحة دي"); return; }
+  var needsMgr = btn && btn.getAttribute("data-manager")==="1" && !perm;
+  if(needsMgr && !isManagerNow()){
+    requireManager("الصفحة دي للمدير — ادخل رقم سر المدير", function(){ switchView(v); });
+    return;
+  }
   S.view = v;
   try{
     var _rm = JSON.parse(localStorage.getItem("pos_remember_v1")||"null");
     if(_rm && _rm.userId){ _rm.view = v; localStorage.setItem("pos_remember_v1", JSON.stringify(_rm)); }
   }catch(e){}
-  ["pos","inventory","stock","suppliers","purchases","reports","shift","audit","users","promotions","customers","settings"].forEach(function(name){
+  ["pos","inventory","stock","suppliers","purchases","reports","shift","audit","users","roles","promotions","customers","settings"].forEach(function(name){
     var el = $("view-"+name); if(el) el.classList.toggle("hidden", name!==v);
   });
   var btns = document.querySelectorAll("#mainNav .nav-btn");
@@ -43,6 +52,7 @@ function switchView(v){
   if(v==="customers") renderCustomersView();
   if(v==="purchases") renderPurchasesView();
   if(v==="users") renderUsersView();
+  if(v==="roles") renderRolesView();
   if(v==="promotions") renderPromotionsView();
   if(v==="settings") renderSettings();
 }
