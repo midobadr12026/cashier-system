@@ -61,6 +61,27 @@ function cashLikeNet(t){
   return total;
 }
 
+/* صفوف طرق الدفع في التقارير: بتتاخد من طرق الدفع المتفعّلة في الإعدادات
+   بنفس الاسم والترتيب، ومجموع كل طريقة من فواتير الوردية نفسها. */
+function shiftMethodRows(t){
+  var ms = PM.activeMethods();
+  if(!ms.length) ms = [{ id:"cash", name:"نقدي" }];
+  return ms.map(function(m){
+    var n = (t && t.netByKey && t.netByKey[m.id] != null) ? t.netByKey[m.id] : 0;
+    return '<div class="r"><span>'+esc(m.name)+'</span><span>'+fmtP(n)+'</span></div>';
+  }).join("");
+}
+
+function shiftMethodReturns(t){
+  var ms = PM.activeMethods().filter(function(m){
+    return t && t.backByKey && (t.backByKey[m.id]||0) > 0;
+  });
+  if(!ms.length) return "";
+  return ms.map(function(m){
+    return '<div class="r"><span>مرتجع '+esc(m.name)+'</span><span>'+fmtP(t.backByKey[m.id]||0)+'</span></div>';
+  }).join("");
+}
+
 function shiftTotals(list){
   var sum = function(arr){ return arr.reduce(function(a,s){ return a+s.total; },0); };
   var sales = list.filter(function(s){ return s.type==="sale"; });
@@ -87,19 +108,27 @@ function shiftTotals(list){
     cashGross:gross.cash, cardGross:gross.card, visaGross:gross.visa, walletGross:gross.wallet,
     cashReturns:back.cash, cardReturns:back.card, visaReturns:back.visa, walletReturns:back.wallet,
     creditGross:gross.credit, creditReturns:back.credit,
-    byMethodTotal:sumNet, netByKey:netByKey,
+    byMethodTotal:sumNet, netByKey:netByKey, grossByKey:gross, backByKey:back,
     discount:list.reduce(function(a,s){ return a+(s.discount||0); },0),
     vat:list.reduce(function(a,s){ return a+(s.type==="return"?-s.vat:s.vat); },0) };
 }
 
 async function renderShift(){
+  try{ await PM.loadMethods(); }catch(e){}   // طرق الدفع من الإعدادات قبل أي حساب
   var open = !!S.shift;
   $("shiftOpenBox").classList.toggle("hidden", open);
   var list = await shiftSales();
   var t = shiftTotals(list);
   $("shiftInvoices").textContent = fmtN(t.count);
   $("shiftTotal").textContent = fmtP(t.net);
-  $("shiftCashCard").textContent = fmtP(t.cash)+" · "+fmtP(t.card)+" · "+fmtP(t.visa)+" · "+fmtP(t.wallet)+" · آجل "+fmtP(t.credit);
+  $("shiftCashCard").textContent = fmtP(cashLikeNet(t));
+  var _ms = PM.activeMethods();
+  if($("shiftMethodBreak")){
+    $("shiftMethodBreak").textContent = _ms.length
+      ? _ms.map(function(m){ var v = (t.netByKey && t.netByKey[m.id] != null) ? t.netByKey[m.id] : 0; return m.name+" "+fmtP(v); }).join(" · ")
+      : "";
+  }
+  if($("shiftCashLabel")) $("shiftCashLabel").textContent = "كاش في الدرج";
   $("shiftFloat").textContent = open ? fmtP(S.shift.opening_float||0) : "—";
   var shifts = (await dbAll("shifts")).filter(function(sh){ return sh.store_id===S.store.id && sh.status==="closed"; });
   shifts.sort(function(a,b){ return a.closed_at<b.closed_at?1:-1; });
@@ -197,26 +226,14 @@ async function shiftReportHTML(kind, extra){
     +'<div class="r"><span>الخصومات</span><span>'+fmtP(t.discount)+'</span></div>'
     +'<div class="r"><span>الضريبة</span><span>'+fmtP(t.vat)+'</span></div>'
     +'<div class="sep"></div>'
-    +'<div class="r"><span>مبيعات نقدي</span><span>'+fmtP(t.cashGross)+'</span></div>'
-    +'<div class="r"><span>مرتجعات نقدي</span><span>'+fmtP(t.cashReturns)+'</span></div>'
-    +'<div class="r"><span>مبيعات شبكة</span><span>'+fmtP(t.cardGross)+'</span></div>'
-    +'<div class="r"><span>مرتجعات شبكة</span><span>'+fmtP(t.cardReturns)+'</span></div>'
-    +'<div class="r"><span>مبيعات فيزا</span><span>'+fmtP(t.visaGross)+'</span></div>'
-    +'<div class="r"><span>مرتجعات فيزا</span><span>'+fmtP(t.visaReturns)+'</span></div>'
-    +'<div class="r"><span>مبيعات محفظة</span><span>'+fmtP(t.walletGross)+'</span></div>'
-    +'<div class="r"><span>مرتجعات محفظة</span><span>'+fmtP(t.walletReturns)+'</span></div>'
-    +'<div class="sep"></div>'
-    +'<div class="r"><span>صافي نقدي</span><span>'+fmtP(t.cash)+'</span></div>'
-    +'<div class="r"><span>صافي شبكة</span><span>'+fmtP(t.card)+'</span></div>'
-    +'<div class="r"><span>صافي فيزا</span><span>'+fmtP(t.visa)+'</span></div>'
-    +'<div class="r"><span>صافي محفظة</span><span>'+fmtP(t.wallet)+'</span></div>'
-    +'<div class="r"><span>مبيعات آجل</span><span>'+fmtP(t.creditGross)+'</span></div>'
-    +'<div class="r"><span>مرتجعات آجل</span><span>'+fmtP(t.creditReturns)+'</span></div>'
+    +'<div class="c small" style="font-weight:800;margin:2px 0">طرق الدفع</div>'
+    + shiftMethodRows(t)
+    + shiftMethodReturns(t)
     +'<div class="tot r"><span>صافي الوردية</span><span>'+fmtP(t.net)+'</span></div>'
     +'<div class="sep"></div>'
     +'<div class="r"><span>تحصيلات نقدية من العملاء</span><span>'+fmtP(col.cash)+'</span></div>'
-    +'<div class="r"><span>تحصيلات شبكة من العملاء</span><span>'+fmtP(col.card)+'</span></div>'
-    +'<div class="r"><span>تحصيلات محفظة من العملاء</span><span>'+fmtP(col.wallet)+'</span></div>';
+    +'<div class="r"><span>تحصيلات '+esc(PM.label("card"))+' من العملاء</span><span>'+fmtP(col.card)+'</span></div>'
+    +'<div class="r"><span>تحصيلات '+esc(PM.label("wallet"))+' من العملاء</span><span>'+fmtP(col.wallet)+'</span></div>';
   if(kind==="Z"){
     body += '<div class="r"><span>العُهدة الافتتاحية</span><span>'+fmtP(sh.opening_float||0)+'</span></div>'
       +'<div class="r"><span>النقدية المتوقعة</span><span>'+fmtP(extra.expected)+'</span></div>'
@@ -225,7 +242,7 @@ async function shiftReportHTML(kind, extra){
       + (crossLine || '')
       +'<div class="c small">تم تقفيل الوردية — التقرير نهائي</div>';
   } else {
-    body += '<div class="r"><span>النقدية المتوقعة حتى الآن</span><span>'+fmtP((sh.opening_float||0)+t.cash+col.cash)+'</span></div>'
+    body += '<div class="r"><span>النقدية المتوقعة حتى الآن</span><span>'+fmtP((sh.opening_float||0)+cashLikeNet(t)+col.cash)+'</span></div>'
       +'<div class="c small">الوردية لسه مفتوحة</div>';
   }
   body += '<div class="sep"></div><div class="c small">'+esc(store.name)+' — '+dateStr(new Date())+'</div></div>';
@@ -246,12 +263,10 @@ $("printZBtn").addEventListener("click", async function(){
   var col = await shiftCollections();
   var expected = (S.shift.opening_float||0) + cashLikeNet(t) + col.cash;
   $("zSummary").innerHTML = '<div class="stat-line"><span>صافي مبيعات الوردية</span><b>'+fmtP(t.net)+'</b></div>'
-    +'<div class="stat-line"><span>صافي نقدي</span><b>'+fmtP(t.cash)+'</b></div>'
-    +'<div class="stat-line"><span>صافي شبكة</span><b>'+fmtP(t.card)+'</b></div>'
-    +'<div class="stat-line"><span>صافي فيزا</span><b>'+fmtP(t.visa)+'</b></div>'
-    +'<div class="stat-line"><span>صافي محفظة</span><b>'+fmtP(t.wallet)+'</b></div>'
-    +'<div class="stat-line"><span>آجل على العملاء</span><b>'+fmtP(t.credit)+'</b></div>'
-    +'<div class="stat-line"><span>مرتجعات نقدي</span><b>'+fmtP(t.cashReturns)+'</b></div>'
+    + PM.activeMethods().map(function(m){
+        var v = (t.netByKey && t.netByKey[m.id] != null) ? t.netByKey[m.id] : 0;
+        return '<div class="stat-line"><span>'+esc(m.name)+'</span><b>'+fmtP(v)+'</b></div>';
+      }).join("")
     +'<div class="stat-line"><span>تحصيلات نقدية من العملاء</span><b>'+fmtP(col.cash)+'</b></div>'
     +'<div class="stat-line"><span>العُهدة الافتتاحية</span><b>'+fmtP(S.shift.opening_float||0)+'</b></div>'
     +'<div class="stat-line"><span>النقدية المتوقعة في الدرج</span><b>'+fmtP(expected)+'</b></div>';

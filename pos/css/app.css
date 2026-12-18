@@ -7,14 +7,29 @@
   --shadow:0 10px 30px rgba(11,60,45,.10);
   --radius:14px;
 }
+/* الوضع الليلي: بيشتغل لو الجهاز ليللي، إلا لو المستخدم اختار ثيم بنفسه من الزرار */
 @media (prefers-color-scheme: dark){
-  :root{
+  :root:not([data-theme="light"]){
     --bg:#0c1210; --surface:#141d19; --surface2:#1b2621;
     --ink:#e8f0ec; --ink2:#a7bab1; --line:#2a3a33;
     --green-soft:#123528; --orange-soft:#3a2a10; --red-soft:#3a1a17;
     --shadow:0 10px 30px rgba(0,0,0,.45);
   }
 }
+/* اختيار صريح من زرار الثيمات — بيغلب إعداد الجهاز في الاتجاهين */
+:root[data-theme="dark"]{
+  --bg:#0c1210; --surface:#141d19; --surface2:#1b2621;
+  --ink:#e8f0ec; --ink2:#a7bab1; --line:#2a3a33;
+  --green-soft:#123528; --orange-soft:#3a2a10; --red-soft:#3a1a17;
+  --shadow:0 10px 30px rgba(0,0,0,.45);
+}
+:root[data-theme="light"]{
+  --bg:#f4f6f5; --surface:#ffffff; --surface2:#eef2f0;
+  --ink:#14201b; --ink2:#4c5d56; --line:#d8e0dc;
+  --green-soft:#e3f2ec; --orange-soft:#fdf0dd; --red-soft:#fbe9e7;
+  --shadow:0 10px 30px rgba(11,60,45,.10);
+}
+.theme-btn{white-space:nowrap}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
 body{
@@ -424,3 +439,19 @@ body.nav-hidden .nav-toggle .bars i{background:#fff}
 
 /* صفوف طرق الدفع في الإعدادات: اللابل مش بيتكسر على كذا سطر */
 .pm-row label{white-space:nowrap}
+
+/* قايمة اقتراحات الأصناف: خلفيتها بيضا في الوضعين، فالنص لازم يبقى غامق دايماً
+   (في الوضع الليلي متغيرات --ink بتبقى فاتحة فكان الاسم بيختفي) */
+.sug-box{background:#fff!important;border:1px solid #d8e0dc!important;color:#14201b}
+.sug-box .sug-row{color:#14201b}
+.sug-box .sug-row b{color:#14201b}
+.sug-box .sug-row .mini{color:#4c5d56}
+.sug-box .sug-row:hover{background:#eef2f0}
+
+/* شاشة الكاشير: مفيش شبكة أصناف غير لما يبدأ يكتب أو يمسح باركود */
+.pos-idle{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+  gap:6px;padding:34px 18px;border:1.5px dashed var(--line);border-radius:var(--radius);background:var(--surface)}
+.pos-idle .idle-ico{font-size:30px;opacity:.7}
+.pos-idle .idle-title{font-family:'Cairo';font-weight:800;font-size:16px}
+.pos-idle.hidden{display:none}
+@media (max-width:900px){ .pos-idle{padding:24px 12px} .pos-idle .idle-title{font-size:15px} }

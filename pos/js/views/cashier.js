@@ -18,6 +18,16 @@ function renderCats(){
 function renderProducts(){
   // البحث والباركود بيضيّقوا القائمة المحلية كل ما يتكتب حرف — من غير أي اتصال بالسيرفر
   var q = ($("searchInput").value||"").trim() || ($("barcodeInput").value||"").trim();
+  // مفيش أصناف معروضة غير لما يبدأ يكتب أو يختار قسم — الشاشة بتبقى نضيفة غير كده
+  var browsing = !!q || (S.cat && S.cat !== "الكل");
+  if($("posIdle")) $("posIdle").classList.toggle("hidden", browsing);
+  if($("prodGrid")) $("prodGrid").classList.toggle("hidden", !browsing);
+  if($("catChips")) $("catChips").classList.toggle("hidden", !browsing);
+  if(!browsing){
+    $("prodGrid").innerHTML = "";
+    $("noProd").classList.add("hidden");
+    return;
+  }
   var list = S.products.filter(function(p){
     return (S.cat==="الكل" || p.category===S.cat) &&
       (!q || p.name.indexOf(q)>=0 || String(p.barcode).indexOf(q)>=0 || String(p.item_code||"").indexOf(q)>=0);

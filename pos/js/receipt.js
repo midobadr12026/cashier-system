@@ -52,7 +52,7 @@ function receiptHTML(sale, items){
     +(sale.points_used>0 ? '<div class="r"><span>نقاط مستخدمة</span><span>'+fmtN(sale.points_used)+'</span></div>' : '')
     +(sale.points_earned>0 ? '<div class="r"><span>نقاط مكتسبة</span><span>'+fmtN(sale.points_earned)+'</span></div>' : '')
     +(pays.list.length>1 ? pays.list.map(function(x){
-        return '<div class="r"><span>'+payLabel(x.method)+'</span><span>'+fmtPnum(x.amount)+'</span></div>';
+        return '<div class="r"><span>'+esc(PM.label(x.method))+'</span><span>'+fmtPnum(x.amount)+'</span></div>';
       }).join("") : '')
     +(pays.cash>0 && sale.type!=="return" ? '<div class="r"><span>المدفوع نقدًا</span><span>'+fmtPnum(sale.paid)+'</span></div><div class="r"><span>الباقي</span><span>'+fmtPnum(sale.change||0)+'</span></div>' : '')
     +(sale.reason ? '<div class="sep"></div><div class="small">السبب: '+esc(sale.reason)+'</div>' : '')

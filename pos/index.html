@@ -1,6 +1,10 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
+<script>
+/* الثيم المختار بيتطبق قبل أول رسم عشان مفيش وميض */
+try{ var _t = localStorage.getItem("pos_theme"); if(_t === "light" || _t === "dark") document.documentElement.setAttribute("data-theme", _t); }catch(e){}
+</script>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
@@ -214,6 +218,7 @@
       <div class="spacer"></div>
       <select id="branchSel" class="chip hidden" style="border:none;cursor:pointer" title="الفرع"></select>
       <button type="button" class="chip" id="syncChip" style="cursor:pointer;border:none">محلي</button>
+      <button type="button" class="chip theme-btn" id="themeBtn" title="تبديل الثيم" aria-label="تبديل الثيم">🌙 غامق</button>
       <span class="chip" id="shiftChip">الوردية: مقفولة</span>
       <span class="chip" id="userChip"></span>
     </div>
@@ -231,7 +236,12 @@
               <div class="grow" id="barcodeWrap"><label for="barcodeInput">الباركود (قارئ الباركود بيكتب هنا)</label><input id="barcodeInput" placeholder="امسح الباركود أو اكتبه واضغط Enter" style="direction:ltr;text-align:left" /></div>
             </div>
             <div class="cat-chips" id="catChips"></div>
-            <div class="prod-grid" id="prodGrid"></div>
+            <div id="posIdle" class="pos-idle">
+              <div class="idle-ico">⌨️</div>
+              <div class="idle-title">ابحث بالاسم أو امسح الباركود</div>
+              <div class="mini">الأصناف بتظهر هنا أول ما تكتب حرف من اسم الصنف أو تمسح باركوده</div>
+            </div>
+            <div class="prod-grid hidden" id="prodGrid"></div>
             <div id="noProd" class="empty-note hidden">مفيش أصناف مطابقة للبحث.</div>
           </div>
         </div>
@@ -467,7 +477,7 @@
       <div class="grid kpis" style="margin-bottom:16px">
         <div class="card kpi"><div class="num" id="shiftInvoices">٠</div><div class="lbl">فواتير الوردية الحالية</div></div>
         <div class="card kpi"><div class="num" id="shiftTotal">٠٫٠٠ ج</div><div class="lbl">صافي مبيعات الوردية</div></div>
-        <div class="card kpi orange"><div class="num" id="shiftCashCard">—</div><div class="lbl">نقدي / شبكة / فيزا / محفظة</div></div>
+        <div class="card kpi orange"><div class="num" id="shiftCashCard">—</div><div class="lbl" id="shiftCashLabel">كاش في الدرج</div><div class="mini" id="shiftMethodBreak" style="margin-top:4px;line-height:1.7"></div></div>
         <div class="card kpi"><div class="num" id="shiftFloat">—</div><div class="lbl">العُهدة الافتتاحية</div></div>
       </div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
