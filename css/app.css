@@ -105,6 +105,7 @@ label{display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;color:var
 .topbar h2{font-size:22px;margin:0}
 .topbar .spacer{flex:1}
 .chip{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:13px;font-weight:700;min-height:36px;color:var(--ink)}
+.top-actions{display:flex;align-items:center;gap:12px;min-width:0}
 .chip.sub-ok{background:var(--green-soft);color:var(--green);border-color:var(--green)}
 .chip.sub-warn{background:var(--orange-soft);color:var(--orange);border-color:var(--orange)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px}
@@ -355,7 +356,17 @@ code.sql{display:block;background:#0d1512;color:#c9e8d8;border-radius:12px;paddi
   .btn-sm{min-height:40px}
   .kpis{grid-template-columns:1fr 1fr}
   .prod-grid{grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
-  .topbar{position:sticky;top:0;z-index:90;background:var(--bg);margin:-10px -10px 10px;padding:8px 10px;border-bottom:1px solid var(--line);flex-wrap:wrap;gap:6px}
+  /* الشريط العلوي على الموبايل: العنوان في سطر، والشرائح في سطر تحته بيتزحلقوا بالعرض */
+  .topbar{position:sticky;top:0;z-index:90;background:var(--bg);margin:-10px -10px 10px;padding:8px 10px;border-bottom:1px solid var(--line);
+    display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"title" "actions";align-items:center;row-gap:8px;column-gap:0}
+  .topbar h2{grid-area:title;font-size:19px;line-height:1.35;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topbar .spacer{display:none}
+  .top-actions{grid-area:actions;display:flex;flex-wrap:nowrap;align-items:center;gap:6px;overflow-x:auto;overflow-y:hidden;
+    -webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px}
+  .top-actions::-webkit-scrollbar{display:none}
+  .top-actions{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 22px);mask-image:linear-gradient(to right,transparent 0,#000 22px)}
+  .top-actions .chip{flex:0 0 auto;white-space:nowrap;min-height:36px;font-size:12.5px;padding:4px 12px}
+  .top-actions #userChip{max-width:48vw;overflow:hidden;text-overflow:ellipsis}
   .search-row{flex-direction:column;gap:8px}
   .search-row .grow{min-width:0}
   #barcodeWrap{order:-1}

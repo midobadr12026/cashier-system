@@ -216,11 +216,13 @@ try{ var _t = localStorage.getItem("pos_theme"); if(_t === "light" || _t === "da
       </button>
       <h2 id="viewTitle">الكاشير</h2>
       <div class="spacer"></div>
-      <select id="branchSel" class="chip hidden" style="border:none;cursor:pointer" title="الفرع"></select>
-      <button type="button" class="chip" id="syncChip" style="cursor:pointer;border:none">محلي</button>
-      <button type="button" class="chip theme-btn" id="themeBtn" title="تبديل الثيم" aria-label="تبديل الثيم">🌙 غامق</button>
-      <span class="chip" id="shiftChip">الوردية: مقفولة</span>
-      <span class="chip" id="userChip"></span>
+      <div class="top-actions">
+        <span class="chip" id="userChip"></span>
+        <button type="button" class="chip theme-btn" id="themeBtn" title="تبديل الثيم" aria-label="تبديل الثيم">🌙 غامق</button>
+        <span class="chip" id="shiftChip">الوردية: مقفولة</span>
+        <select id="branchSel" class="chip hidden" style="border:none;cursor:pointer" title="الفرع"></select>
+        <button type="button" class="chip" id="syncChip" style="cursor:pointer;border:none">محلي</button>
+      </div>
     </div>
     <div id="subBanner" class="hidden" style="margin-bottom:14px"></div>
 
