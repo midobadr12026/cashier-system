@@ -258,7 +258,11 @@ try{ var _t = localStorage.getItem("pos_theme"); if(_t === "light" || _t === "da
             <div class="cart-tabs" id="cartTabs"></div>
             <div class="cart-lines" id="cartLines"></div>
             <div id="cartEmpty" class="empty-note">السلة فاضية — اختار أصناف من الشبكة أو امسح باركود.</div>
-            <div class="form-grid" style="margin-top:4px" data-perm="discount">
+            <div class="panel-toggles">
+              <button type="button" class="toggle-btn" id="tgDiscount" data-perm="discount">🏷️ الخصم: بدون خصم</button>
+              <button type="button" class="toggle-btn" id="tgCustomer">👤 العميل: بدون عميل</button>
+            </div>
+            <div class="form-grid hidden" id="discountBlock" style="margin-top:8px" data-perm="discount">
               <div><label for="discType">نوع الخصم</label><select id="discType"><option value="amount">مبلغ (ج)</option><option value="percent">نسبة %</option></select></div>
               <div><label for="discValue">قيمة الخصم</label><input id="discValue" type="number" min="0" step="0.5" value="0" /></div>
             </div>
@@ -268,7 +272,7 @@ try{ var _t = localStorage.getItem("pos_theme"); if(_t === "light" || _t === "da
               <div class="row"><span id="tVatLbl">ضريبة القيمة المضافة (١٤٪)</span><b id="tVat">٠٫٠٠ ج</b></div>
               <div class="row grand"><span id="tGrandLbl">الإجمالي المستحق</span><span id="tGrand">٠٫٠٠ ج</span></div>
             </div>
-            <div id="saleCustWrap" style="margin-top:12px">
+            <div id="saleCustWrap" class="hidden" style="margin-top:8px">
               <label for="saleCustomer">العميل (آجل / نقاط)</label>
               <div class="invoice-pick">
                 <div class="grow"><select id="saleCustomer"><option value="">— بدون عميل —</option></select></div>
@@ -280,7 +284,8 @@ try{ var _t = localStorage.getItem("pos_theme"); if(_t === "light" || _t === "da
               <div><label for="pointsUse">نقاط مستخدمة</label><input id="pointsUse" type="number" min="0" step="1" dir="ltr" placeholder="٠" /></div>
               <div><label>قيمة النقاط</label><input id="pointsVal" readonly value="٠٫٠٠ ج" /></div>
             </div>
-            <label style="margin-top:12px">طريقة الدفع</label>
+            <button type="button" class="toggle-btn" id="tgPay" style="margin-top:12px;width:100%">💵 طريقة الدفع: نقدي</button>
+            <div id="payBlock" class="hidden">
             <div class="pay-methods" id="payMethods">
               <button class="pay-btn active" data-pay="cash">💵 نقدي</button>
               <button class="pay-btn" data-pay="card">💳 شبكة</button>
@@ -297,6 +302,7 @@ try{ var _t = localStorage.getItem("pos_theme"); if(_t === "light" || _t === "da
               <div><label for="splitCredit">آجل (على العميل)</label><input id="splitCredit" class="split-in" data-m="credit" type="number" min="0" step="0.5" dir="ltr" placeholder="٠" /></div>
             </div>
             <div id="splitInfo" class="mini hidden" style="margin-bottom:8px"></div>
+            </div>
             <div class="form-grid" id="cashFields">
               <div><label for="paidInput">المبلغ المدفوع</label><input id="paidInput" type="number" min="0" step="0.5" placeholder="٠" /></div>
               <div><label>الباقي للعميل</label><input id="changeOut" readonly value="٠٫٠٠ ج" /></div>

@@ -157,6 +157,7 @@ function switchCart(id){
   S.activeCartId = id;
   applyActiveToView();
   renderCart();
+  refreshPanelLabels();
   focusBarcode();
 }
 
@@ -318,6 +319,9 @@ function renderCart(){
   updateChange();
   renderCartTabs();
   saveCarts();
+  wirePanelToggles();
+  refreshPanelLabels();
+
 }
 
 /* العميل المختار في الفاتورة الحالية */
@@ -465,6 +469,51 @@ function updateChange(){
   $("changeOut").value = fmtP(plan.error ? 0 : (plan.change||0));
 }
 
+/* ===== أزرار فتح الخصم / العميل / طريقة الدفع =====
+   الشاشة بتفضل نضيفة، وكل زرار بيوري الحالة اللي متسجلة عليه من غير ما يتفتح. */
+function setToggle(btnId, blockId, open){
+  var b = $(btnId), blk = $(blockId);
+  if(blk) blk.classList.toggle("hidden", !open);
+  if(b) b.classList.toggle("open", !!open);
+}
+
+function isOpen(blockId){
+  var blk = $(blockId);
+  return !!blk && !blk.classList.contains("hidden");
+}
+
+function refreshPanelLabels(){
+  // الخصم
+  var dv = $("discValue") ? parseFloat($("discValue").value) || 0 : 0;
+  var dt = $("discType") ? $("discType").value : "amount";
+  var dTxt = "بدون خصم";
+  if(dv > 0) dTxt = (dt === "percent" ? (fmtN(dv) + "٪") : fmtP(parseMoney(String(dv))));
+  if($("tgDiscount")) $("tgDiscount").innerHTML = '<span>🏷️ الخصم</span><span class="tv">' + esc(dTxt) + '</span>';
+
+  // العميل
+  var sel = $("saleCustomer");
+  var cName = "بدون عميل";
+  if(sel && sel.value){
+    var opt = sel.options[sel.selectedIndex];
+    cName = opt ? opt.text : "عميل";
+  }
+  if($("tgCustomer")) $("tgCustomer").innerHTML = '<span>👤 العميل</span><span class="tv">' + esc(cName) + '</span>';
+
+  // طريقة الدفع
+  var key = (S && S.pay) || "cash";
+  var name = "";
+  try{ name = PM.label(key); }catch(e){ name = key; }
+  if(S && S.split) name = "تقسيم على أكتر من طريقة";
+  if($("tgPay")) $("tgPay").innerHTML = '<span>💳 طريقة الدفع</span><span class="tv">' + esc(name || "نقدي") + '</span>';
+}
+
+function wirePanelToggles(){
+  var d = $("tgDiscount"), c = $("tgCustomer"), p = $("tgPay");
+  if(d && !d._wired){ d._wired = true; d.addEventListener("click", function(){ setToggle("tgDiscount", "discountBlock", !isOpen("discountBlock")); refreshPanelLabels(); }); }
+  if(c && !c._wired){ c._wired = true; c.addEventListener("click", function(){ setToggle("tgCustomer", "saleCustWrap", !isOpen("saleCustWrap")); refreshPanelLabels(); }); }
+  if(p && !p._wired){ p._wired = true; p.addEventListener("click", function(){ setToggle("tgPay", "payBlock", !isOpen("payBlock")); refreshPanelLabels(); }); }
+}
+
 /* اختيار طريقة دفع واحدة بيلغي التقسيم */
 function setPayMethod(m){
   var c = ensureCarts();
@@ -492,15 +541,15 @@ function setSplitMode(on){
   focusBarcode();
 }
 
-$("discType").addEventListener("change", renderCart);
+$("discType").addEventListener("change", function(){ renderCart(); refreshPanelLabels(); });
 
 
-$("discValue").addEventListener("input", renderCart);
+$("discValue").addEventListener("input", function(){ renderCart(); refreshPanelLabels(); });
 
 
 $("paidInput").addEventListener("input", updateChange);
 
-$("saleCustomer").addEventListener("change", function(){ renderCart(); });
+$("saleCustomer").addEventListener("change", function(){ renderCart(); refreshPanelLabels(); });
 
 $("pointsUse").addEventListener("input", function(){ renderCart(); });
 
