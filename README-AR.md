@@ -5,7 +5,7 @@
 | المسار | إيه ده |
 |---|---|
 | `pos/` | تطبيق الكاشير نفسه (HTML + CSS + JS، من غير أي build) |
-| `index.html` / `supermarket.html` / `admin.html` | صفحات المتجر واللوحة |
+| `supermarket.html` | صفحة عرض النظام في متجر البرامج |
 | `supabase-schema.sql` + `supabase-migrations/` | سكيما المشروع الأصلية القديمة — تاريخية، مش كاملة |
 | `db/live-schema.sql` | **الأهم**: سكيما مسحوبة من قاعدة البيانات الشغالة نفسها |
 | `CHANGES.md` | سجل التغييرات |

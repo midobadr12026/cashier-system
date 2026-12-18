@@ -144,7 +144,7 @@ pos/
 
 - الدخول بقى من `pos/` → https://no3manovic100-ai.github.io/software-store/pos/
 - `pos-supermarket.html` القديم في جذر الريبو **اتشال**، مفيش أي تحويل من المسار القديم.
-- `index.html` و`supermarket.html` و`admin.html` في الجذر زي ما هما، متغيروش.
+- `supermarket.html` في الجذر زي ما هو، متغيّرش. (صفحات `index.html` و`admin.html` القديمة اتشالت من الريبو.)
 - كل الاستيراد والمسارات نسبية، فالملفات شغالة من أي مكان تحت `pos/`.
 
 ### التغيير الوحيد اللي لازم تعرفه
