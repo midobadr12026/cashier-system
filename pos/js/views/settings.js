@@ -342,7 +342,6 @@ async function renderSupplierPayMethodsPanel(){
   function rowHtml(m,i,n){
     return '<div class="pm-row" data-i="'+i+'" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line)">'
       + '<input class="spm-name" data-i="'+i+'" value="'+esc(m.name)+'" style="flex:1;min-width:140px" />'
-      + '<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" class="spm-active" data-i="'+i+'"'+(m.active!==false?" checked":"")+' /> مفعّلة</label>'
       + '<button type="button" class="btn-ghost btn-sm spm-up" data-i="'+i+'"'+(i===0?" disabled":"")+'>↑</button>'
       + '<button type="button" class="btn-ghost btn-sm spm-down" data-i="'+i+'"'+(i===n-1?" disabled":"")+'>↓</button>'
       + '<button type="button" class="btn-ghost btn-sm spm-del" data-i="'+i+'" title="حذف">✕</button>'
@@ -350,9 +349,19 @@ async function renderSupplierPayMethodsPanel(){
   }
   function draw(){
     var ms = SPM.list();
+    var live = [], stopped = [];
+    ms.forEach(function(m,i){ if(m.active !== false) live.push({ m:m, i:i }); else stopped.push({ m:m, i:i }); });
+    var rows = live.map(function(x){ return rowHtml(x.m, x.i, live.length); }).join("");
+    var stoppedHtml = stopped.length
+      ? '<div class="mini" style="margin-top:10px">موقوفة — مش بتظهر في فورم الدفع، بس لسه بتقرا في الدفعات القديمة: '
+        + stopped.map(function(x){ return '<button type="button" class="btn-ghost btn-sm" data-spm-restore="'+x.i+'" style="margin:2px">↩ رجّع '+esc(x.m.name)+'</button>'
+            + '<button type="button" class="btn-ghost btn-sm" data-spm-drop="'+x.i+'" style="margin:2px" title="حذف نهائي">✕ حذف</button>'; }).join("")
+        + '</div>'
+      : '';
     card.innerHTML = '<h3 style="margin-top:0">طرق دفع الموردين</h3>'
-      + '<p class="hint-line">دي الطرق اللي بتظهر في فورم دفع المورد وفي كشف حساب المورد. قائمة مستقلة عن طرق دفع الكاشير، يعني ما بتحسبش في الدرج ولا في تقارير الوردية. تقدر تضيف طريقة وتغيّر اسمها وترتّبها وتوقفها. الطرق اللي بتتشال بتتقفل مش بتتمسح، عشان الدفعات القديمة تفضل مفهومة.</p>'
-      + '<div id="spmRows">' + ms.map(function(m,i){ return rowHtml(m,i,ms.length); }).join("") + '</div>'
+      + '<p class="hint-line">دي الطرق اللي بتظهر في فورم دفع المورد وفي كشف حساب المورد. قائمة مستقلة عن طرق دفع الكاشير، يعني ما بتحسبش في الدرج ولا في تقارير الوردية. تقدر تضيف طريقة وتغيّر اسمها وترتّبها أو تحذفها. لو طريقة اتستخدمت في دفعات قبل كده، الحذف بيوقفها بدل ما يمسحها عشان الدفعات القديمة تفضل مفهومة.</p>'
+      + '<div id="spmRows">' + rows + '</div>'
+      + stoppedHtml
       + '<div class="toolbar" style="margin-top:10px"><button type="button" class="btn-green btn-sm" id="spmAdd">+ طريقة دفع موردين جديدة</button></div>';
     bind();
   }
@@ -362,7 +371,6 @@ async function renderSupplierPayMethodsPanel(){
       var i = Number(r.getAttribute("data-i"));
       if(!ms[i]) return;
       ms[i].name = r.querySelector(".spm-name").value;
-      ms[i].active = r.querySelector(".spm-active").checked;
     });
     return ms;
   }
@@ -382,8 +390,24 @@ async function renderSupplierPayMethodsPanel(){
     card.querySelectorAll(".spm-name").forEach(function(inp){
       inp.addEventListener("change", function(){ commit(collect()); });
     });
-    card.querySelectorAll(".spm-active").forEach(function(chk){
-      chk.addEventListener("change", function(){ commit(collect()); });
+    card.querySelectorAll("[data-spm-restore]").forEach(function(b){
+      b.addEventListener("click", function(){
+        var ms = SPM.list().map(function(m){ return { key:m.key, name:m.name, icon:m.icon, sort:m.sort, active:m.active }; });
+        var i = Number(this.getAttribute("data-spm-restore"));
+        if(!ms[i]) return;
+        ms[i].active = true;
+        commit(ms);
+      });
+    });
+    card.querySelectorAll("[data-spm-drop]").forEach(function(b){
+      b.addEventListener("click", function(){
+        var ms = SPM.list().map(function(m){ return { key:m.key, name:m.name, icon:m.icon, sort:m.sort, active:m.active }; });
+        var i = Number(this.getAttribute("data-spm-drop"));
+        if(!ms[i]) return;
+        if(!confirm("حذف طريقة دفع المورد «"+ms[i].name+"» نهائياً؟")) return;
+        ms.splice(i,1);
+        commit(ms);
+      });
     });
     card.querySelectorAll(".spm-up").forEach(function(b){
       b.addEventListener("click", function(){ move(Number(this.getAttribute("data-i")), -1); });
@@ -400,6 +424,7 @@ async function renderSupplierPayMethodsPanel(){
         if(ms.filter(function(x){ return x.active !== false; }).length <= 1 && m.active !== false){
           return toast("لازم تفضل طريقة واحدة مفعّلة على الأقل.");
         }
+        if(!confirm("حذف طريقة دفع المورد «"+m.name+"»؟")) return;
         ms.splice(i,1);
         commit(ms);
       });
@@ -442,7 +467,6 @@ async function renderPayMethodsPanel(){
       + '<input class="pm-name" data-i="'+i+'" value="'+esc(m.name)+'" style="flex:1;min-width:140px" />'
       + '<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" class="pm-cash" data-i="'+i+'"'+(isCash?" checked":"")+' /> كاش في الدرج</label>'
       + '<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" class="pm-credit" data-i="'+i+'"'+(isCredit?" checked":"")+' /> آجل على العميل</label>'
-      + '<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" class="pm-active" data-i="'+i+'"'+(m.active!==false?" checked":"")+' /> مفعّلة</label>'
       + '<button type="button" class="btn-ghost btn-sm pm-up" data-i="'+i+'"'+(i===0?" disabled":"")+'>↑</button>'
       + '<button type="button" class="btn-ghost btn-sm pm-down" data-i="'+i+'"'+(i===n-1?" disabled":"")+'>↓</button>'
       + '<button type="button" class="btn-ghost btn-sm pm-del" data-i="'+i+'" title="حذف">✕</button>'
@@ -450,9 +474,20 @@ async function renderPayMethodsPanel(){
   }
   function draw(){
     var ms = PM.list();
+    var live = [];
+    var stopped = [];
+    ms.forEach(function(m,i){ if(m.active !== false) live.push({ m:m, i:i }); else stopped.push({ m:m, i:i }); });
+    var rows = live.map(function(x, k){ return rowHtml(x.m, x.i, live.length); }).join("");
+    var stoppedHtml = stopped.length
+      ? '<div class="mini" style="margin-top:10px">موقوفة — مش بتظهر في الكاشير، بس لسه بتقرا في الفواتير القديمة: '
+        + stopped.map(function(x){ return '<button type="button" class="btn-ghost btn-sm" data-pm-restore="'+x.i+'" style="margin:2px">↩ رجّع '+esc(x.m.name)+'</button>'
+            + '<button type="button" class="btn-ghost btn-sm" data-pm-drop="'+x.i+'" style="margin:2px" title="حذف نهائي">✕ حذف</button>'; }).join("")
+        + '</div>'
+      : '';
     card.innerHTML = '<h3 style="margin-top:0">طرق الدفع</h3>'
-      + '<p class="hint-line">دي الطرق اللي بتظهر للكاشير في شاشة الدفع. تقدر تضيف طريقة وتغيّر اسمها وترتّبها وتوقفها. كل طريقة ليها اسمها وسويتشين: «كاش في الدرج» لو فلوسها بتتحسب في الدرج، و«آجل على العميل» لو بتتحمّل على حساب العميل. الطرق الخمسة الأصلية شغالة زي ما هي.</p>'
-      + '<div id="pmRows">' + ms.map(function(m,i){ return rowHtml(m,i,ms.length); }).join("") + '</div>'
+      + '<p class="hint-line">دي الطرق اللي بتظهر للكاشير في شاشة الدفع. تقدر تضيف طريقة وتغيّر اسمها وترتّبها أو تحذفها. «كاش في الدرج» لو فلوسها بتتحسب في الدرج، و«آجل على العميل» لو بتتحمّل على حساب العميل. لو طريقة اتستخدمت في فواتير قبل كده، الحذف بيوقفها بدل ما يمسحها عشان تاريخ الفواتير يفضل مفهوم.</p>'
+      + '<div id="pmRows">' + rows + '</div>'
+      + stoppedHtml
       + '<div class="toolbar" style="margin-top:10px"><button type="button" class="btn-green btn-sm" id="pmAdd">+ طريقة دفع جديدة</button></div>';
     bind();
   }
@@ -465,7 +500,6 @@ async function renderPayMethodsPanel(){
       var cashBox = r.querySelector(".pm-cash"), creditBox = r.querySelector(".pm-credit");
       if(cashBox) ms[i].is_cash = cashBox.checked;
       if(creditBox) ms[i].is_credit = creditBox.checked;
-      ms[i].active = r.querySelector(".pm-active").checked;
     });
     return ms;
   }
@@ -493,16 +527,6 @@ async function renderPayMethodsPanel(){
         commit(ms);
       });
     });
-    card.querySelectorAll(".pm-active").forEach(function(chk){
-      chk.addEventListener("change", function(){
-        var ms = collect();
-        var idx = Number(chk.getAttribute("data-i"));
-        if(ms[idx] && ms[idx].active === false && ms.filter(function(x){ return x.active!==false; }).length === 0){
-          chk.checked = true; toast("لازم طريقة دفع واحدة مفعّلة على الأقل."); return;
-        }
-        commit(ms);
-      });
-    });
     card.querySelectorAll(".pm-up").forEach(function(b){
       b.addEventListener("click", function(){
         var ms = collect(), i = Number(b.getAttribute("data-i"));
@@ -513,6 +537,23 @@ async function renderPayMethodsPanel(){
       b.addEventListener("click", function(){
         var ms = collect(), i = Number(b.getAttribute("data-i"));
         if(i>=ms.length-1) return; var t = ms[i+1]; ms[i+1] = ms[i]; ms[i] = t; commit(ms);
+      });
+    });
+    card.querySelectorAll("[data-pm-restore]").forEach(function(b){
+      b.addEventListener("click", function(){
+        var ms = PM.list().slice(), i = Number(this.getAttribute("data-pm-restore"));
+        if(!ms[i]) return;
+        ms[i].active = true;
+        commit(ms);
+      });
+    });
+    card.querySelectorAll("[data-pm-drop]").forEach(function(b){
+      b.addEventListener("click", function(){
+        var ms = PM.list().slice(), i = Number(this.getAttribute("data-pm-drop"));
+        if(!ms[i]) return;
+        if(!confirm("حذف طريقة الدفع «"+ms[i].name+"» نهائياً؟ الفواتير القديمة هتفضل باسمها في السجل.")) return;
+        ms.splice(i,1);
+        commit(ms);
       });
     });
     card.querySelectorAll(".pm-del").forEach(function(b){

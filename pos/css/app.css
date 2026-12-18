@@ -421,3 +421,6 @@ body.nav-hidden .nav-toggle .bars i{background:#fff}
 .sug-box{font-family:inherit}
 .sug-row:hover{background:var(--surface2)}
 .sug-row:last-child{border-bottom:0!important}
+
+/* صفوف طرق الدفع في الإعدادات: اللابل مش بيتكسر على كذا سطر */
+.pm-row label{white-space:nowrap}
