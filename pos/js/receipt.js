@@ -100,7 +100,7 @@ for(var pi=0;pi<prBtns.length;pi++){
 
 async function reportHTML(kind){
   var store = S.store, ts = (await todaySales()).filter(function(s){ return !s.void; });
-  var head = '<div class="receipt-v2"><h4>'+esc(store.name)+'</h4><div class="c small">'+dateStr(new Date())+' — '+esc(S.user.name)+'</div><div class="sep"></div>';
+  var head = '<div class="receipt-v2"><h4>'+esc(store.name)+'</h4><div class="c small">'+dateStr(new Date())+' — '+timeStr(new Date())+' — '+esc(S.user.name)+'</div><div class="sep"></div>';
   if(kind==="today"){
     var t = shiftTotals(ts);
     return head+'<div class="c" style="font-weight:900">تقرير مبيعات اليوم</div><div class="sep"></div>'

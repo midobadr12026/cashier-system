@@ -1,6 +1,6 @@
 import { flushOutbox, isCloud, loadProducts, sbRpc } from "../api.js";
 import { S, can } from "../config.js";
-import { $, esc, fmtP, fmtPnum, parseMoney, parseQty, qtyLabel, toast, uid } from "../util.js";
+import { $, esc, fmtP, fmtPnum, parseMoney, parseQty, qtyLabel, toast, uid, dateStr, timeStr, dateTimeStr } from "../util.js";
 import { prodById } from "./cashier.js";
 
 
@@ -124,7 +124,11 @@ async function startReceive(poId){
   recOp = uid();
   recLines = await fetchPoLines(poId);
   $("recPanel").classList.remove("hidden");
-  $("recTitle").textContent = "استلام أمر شراء رقم " + fmtPnum(po.po_no) + " — " + po.supplier_name;
+  var _now = new Date().toISOString();
+  $("recTitle").innerHTML = "استلام أمر شراء رقم " + esc(fmtPnum(po.po_no)) + " — " + esc(po.supplier_name)
+    + '<span class="mini" style="display:block;font-weight:600;margin-top:4px">'
+    + 'أمر الشراء بتاريخ ' + esc(dateStr(po.created_at || _now)) + ' · استلام بتاريخ ' + esc(dateStr(_now)) + ' الساعة ' + esc(timeStr(_now))
+    + '</span>';
   renderRecLines();
 }
 
@@ -256,6 +260,7 @@ $("dirConfirm").addEventListener("click", async function(){
 
 
 async function renderPurchasesView(){
+  if($("dirStamp")) $("dirStamp").textContent = "التاريخ " + dateStr(new Date()) + " · الساعة " + timeStr(new Date());
   if(!can("purchase_manage")){
     note("مالكش صلاحية المشتريات.");
     $("poBody").innerHTML = '<tr><td colspan="6" class="empty-note">—</td></tr>';

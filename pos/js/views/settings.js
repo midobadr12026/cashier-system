@@ -8,6 +8,7 @@ import { renderAll } from "../router.js";
 import { $, esc, fmtN, genModal, isoDay, makeHash, toast, uid } from "../util.js";
 import { renderCart } from "./cart.js";
 import * as PM from "../paymethods.js";
+import * as SPM from "../supplierpaymethods.js";
 import { renderPayButtons } from "./cashier.js";
 import { renderShiftChip } from "./shift.js";
 
@@ -208,17 +209,18 @@ function renderSettings(){
   var st = S.store;
   $("stName").value = st.name||""; $("stPhone").value = st.phone||""; $("stAddress").value = st.address||"";
   $("stTax").value = st.tax_reg_no||""; $("stRegister").value = st.register_id||"1";
-  $("stVat").value = (vatBp()/100); $("stVatMode").value = vatMode(); $("stScale").value = st.scale_mode||"weight";
+  $("stVat").value = (vatBp()/100); $("stVatMode").value = vatMode();
   $("stQr").value = st.qr_payload||"";
   $("stLoyaltyEarn").value = ((st.loyalty_earn_per||0)/100);
   $("stLoyaltyValue").value = ((st.loyalty_point_value||0)/100);
   $("pinUserId").innerHTML = S.users.map(function(u){ return '<option value="'+esc(u.id)+'">'+esc(u.name)+' — '+(u.role==="manager"?"مدير":"كاشير")+'</option>'; }).join("");
-  if($("buildStamp")) $("buildStamp").textContent = "إصدار " + APP_VERSION;
+  if($("buildStamp")) $("buildStamp").innerHTML = 'إصدار <span class="ver">' + APP_VERSION + "</span>";
   $("sbStatus").innerHTML = isCloud() ? '<div class="notice ok">مربوط بـ '+esc(S.cfg.sb_url)+'</div>' : "";
   renderPrintPanel();
   renderBackupPanel();
   renderRegistersPanel().catch(function(){});
   renderPayMethodsPanel().catch(function(){});
+  renderSupplierPayMethodsPanel().catch(function(){});
 }
 
 document.querySelectorAll(".tab[data-mode]").forEach(function(b){
@@ -254,7 +256,7 @@ $("saveStoreBtn").addEventListener("click", async function(){
     name:$("stName").value.trim()||S.store.name, phone:$("stPhone").value.trim(), address:$("stAddress").value.trim(),
     tax_reg_no:$("stTax").value.trim(), register_id:$("stRegister").value.trim()||"1",
     vat_bp: Math.round((parseFloat($("stVat").value)||0)*100), vat_mode:$("stVatMode").value,
-    scale_mode:$("stScale").value, qr_payload:$("stQr").value.trim(),
+    qr_payload:$("stQr").value.trim(),
     loyalty_earn_per: Math.round((parseFloat($("stLoyaltyEarn").value)||0)*100),
     loyalty_point_value: Math.round((parseFloat($("stLoyaltyValue").value)||0)*100)
   });
@@ -321,6 +323,96 @@ $("schemaBtn").addEventListener("click", function(){
     +'<p class="hint-line">بعد التنفيذ، ارجع هنا وادخل رابط المشروع ومفتاح anon في «وضع التشغيل» واضغط «حفظ واختبار الاتصال».</p>',
     [{ label:"تمام", cls:"btn-green", cb:function(){ return true; } }]);
 });
+
+
+/* ------------------- طرق دفع الموردين ------------------- */
+async function renderSupplierPayMethodsPanel(){
+  if(!(S.user && S.user.role === "manager")) return;   // السيرفر بيسمح للمدير بس
+  await SPM.load();
+  var host = $("view-settings");
+  if(!host) return;
+  var card = $("supPayMethodsPanel");
+  if(!card){
+    card = document.createElement("div");
+    card.id = "supPayMethodsPanel";
+    card.className = "card";
+    card.style.marginBottom = "16px";
+    host.appendChild(card);
+  }
+  function rowHtml(m,i,n){
+    return '<div class="pm-row" data-i="'+i+'" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line)">'
+      + '<input class="spm-name" data-i="'+i+'" value="'+esc(m.name)+'" style="flex:1;min-width:140px" />'
+      + '<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" class="spm-active" data-i="'+i+'"'+(m.active!==false?" checked":"")+' /> مفعّلة</label>'
+      + '<button type="button" class="btn-ghost btn-sm spm-up" data-i="'+i+'"'+(i===0?" disabled":"")+'>↑</button>'
+      + '<button type="button" class="btn-ghost btn-sm spm-down" data-i="'+i+'"'+(i===n-1?" disabled":"")+'>↓</button>'
+      + '<button type="button" class="btn-ghost btn-sm spm-del" data-i="'+i+'" title="حذف">✕</button>'
+      + '</div>';
+  }
+  function draw(){
+    var ms = SPM.list();
+    card.innerHTML = '<h3 style="margin-top:0">طرق دفع الموردين</h3>'
+      + '<p class="hint-line">دي الطرق اللي بتظهر في فورم دفع المورد وفي كشف حساب المورد. قائمة مستقلة عن طرق دفع الكاشير، يعني ما بتحسبش في الدرج ولا في تقارير الوردية. تقدر تضيف طريقة وتغيّر اسمها وترتّبها وتوقفها. الطرق اللي بتتشال بتتقفل مش بتتمسح، عشان الدفعات القديمة تفضل مفهومة.</p>'
+      + '<div id="spmRows">' + ms.map(function(m,i){ return rowHtml(m,i,ms.length); }).join("") + '</div>'
+      + '<div class="toolbar" style="margin-top:10px"><button type="button" class="btn-green btn-sm" id="spmAdd">+ طريقة دفع موردين جديدة</button></div>';
+    bind();
+  }
+  function collect(){
+    var ms = SPM.list().map(function(m){ return { key:m.key, name:m.name, icon:m.icon, sort:m.sort, active:m.active }; });
+    card.querySelectorAll(".pm-row").forEach(function(r){
+      var i = Number(r.getAttribute("data-i"));
+      if(!ms[i]) return;
+      ms[i].name = r.querySelector(".spm-name").value;
+      ms[i].active = r.querySelector(".spm-active").checked;
+    });
+    return ms;
+  }
+  async function commit(ms){
+    try{ await SPM.save(ms); toast("اتحفظت طرق دفع الموردين"); }
+    catch(err){ toast("مقدرناش نحفظ: "+(err.message||err)); }
+    draw();
+  }
+  function move(i, dir){
+    var ms = collect();
+    var j = i + dir;
+    if(j < 0 || j >= ms.length) return;
+    var tmp = ms[i]; ms[i] = ms[j]; ms[j] = tmp;
+    commit(ms);
+  }
+  function bind(){
+    card.querySelectorAll(".spm-name").forEach(function(inp){
+      inp.addEventListener("change", function(){ commit(collect()); });
+    });
+    card.querySelectorAll(".spm-active").forEach(function(chk){
+      chk.addEventListener("change", function(){ commit(collect()); });
+    });
+    card.querySelectorAll(".spm-up").forEach(function(b){
+      b.addEventListener("click", function(){ move(Number(this.getAttribute("data-i")), -1); });
+    });
+    card.querySelectorAll(".spm-down").forEach(function(b){
+      b.addEventListener("click", function(){ move(Number(this.getAttribute("data-i")), 1); });
+    });
+    card.querySelectorAll(".spm-del").forEach(function(b){
+      b.addEventListener("click", function(){
+        var i = Number(this.getAttribute("data-i"));
+        var ms = collect();
+        var m = ms[i];
+        if(!m) return;
+        if(ms.filter(function(x){ return x.active !== false; }).length <= 1 && m.active !== false){
+          return toast("لازم تفضل طريقة واحدة مفعّلة على الأقل.");
+        }
+        ms.splice(i,1);
+        commit(ms);
+      });
+    });
+    var add = $("spmAdd");
+    if(add) add.addEventListener("click", function(){
+      var ms = collect();
+      ms.push({ key:SPM.newKey(), name:"طريقة جديدة", icon:"•", sort:ms.length, active:true });
+      commit(ms);
+    });
+  }
+  draw();
+}
 
 export { renderSettings };
 

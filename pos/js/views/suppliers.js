@@ -1,6 +1,7 @@
 import { isCloud, sbRpc } from "../api.js";
 import { S, can } from "../config.js";
 import { $, esc, fmtP, fmtPnum, parseMoney, toast } from "../util.js";
+import * as SPM from "../supplierpaymethods.js";
 
 
 /* ===================== الموردين ===================== */
@@ -18,12 +19,37 @@ async function loadSuppliers(){
   return true;
 }
 
+function supQuery(){
+  var el = $("supSearch");
+  return ((el && el.value) || "").trim();
+}
+
+// أرقام عربية/هندية → إنجليزي، والعكس، عشان البحث بالتليفون يشتغل بأي طريقة كتابة
+function normDigits(x){
+  return String(x == null ? "" : x)
+    .replace(/[٠-٩]/g, function(d){ return String("٠١٢٣٤٥٦٧٨٩".indexOf(d)); })
+    .replace(/[۰-۹]/g, function(d){ return String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)); })
+    .replace(/[\s\-()]/g, "");
+}
+
+function supMatches(s, q){
+  if(!q) return true;
+  var name = String(s.name || "");
+  var phone = normDigits(s.phone || "");
+  var qq = normDigits(q);
+  return name.indexOf(q) >= 0 || name.toLowerCase().indexOf(q.toLowerCase()) >= 0 || (phone && phone.indexOf(qq) >= 0);
+}
+
 function renderSupList(){
   if(!can("purchase_manage")){
     $("supBody").innerHTML = '<tr><td colspan="4" class="empty-note">مالكش صلاحية المشتريات.</td></tr>';
     return;
   }
-  $("supBody").innerHTML = SUPPLIERS.map(function(s){
+  var _q = supQuery();
+  var _rows = SUPPLIERS.filter(function(s){ return supMatches(s, _q); });
+  var _clr = $("supSearchClear");
+  if(_clr) _clr.classList.toggle("hidden", !_q);
+  $("supBody").innerHTML = _rows.map(function(s){
     return '<tr><td><b>'+esc(s.name)+'</b>'+(s.phone?'<br><span class="mini">'+esc(s.phone)+'</span>':'')+'</td>'
       + '<td>'+esc(s.phone||"—")+'</td>'
       + '<td><b>'+fmtP(s.balance)+'</b></td>'
@@ -31,7 +57,8 @@ function renderSupList(){
       +   '<button class="btn-ghost btn-sm" data-supview="'+esc(s.id)+'">كشف حساب</button> '
       +   '<button class="btn-ghost btn-sm" data-supedit="'+esc(s.id)+'">تعديل</button>'
       + '</td></tr>';
-  }).join("") || '<tr><td colspan="4" class="empty-note">مفيش موردين — ضيف أول مورد من الفورم فوق.</td></tr>';
+  }).join("") || ('<tr><td colspan="4" class="empty-note">'
+      + (_q ? "مفيش موردين مطابقين للبحث." : "مفيش موردين — ضيف أول مورد من الفورم فوق.") + '</td></tr>');
 
   document.querySelectorAll("[data-supview]").forEach(function(b){
     b.addEventListener("click", function(){ openSupplier(this.getAttribute("data-supview")); });
@@ -74,15 +101,44 @@ $("supForm").addEventListener("submit", async function(e){
 
 $("supCancelEdit").addEventListener("click", resetSupForm);
 
+/* ---- بحث الموردين ---- */
+(function(){
+  var inp = $("supSearch"), clr = $("supSearchClear");
+  if(inp && !inp._wired){
+    inp._wired = true;
+    inp.addEventListener("input", function(){ renderSupList(); });
+    inp.addEventListener("search", function(){ renderSupList(); });
+  }
+  if(clr && !clr._wired){
+    clr._wired = true;
+    clr.addEventListener("click", function(){
+      if(inp) inp.value = "";
+      renderSupList();
+      if(inp) inp.focus();
+    });
+  }
+})();
+
 function resetSupForm(){
   $("supId").value = ""; $("supName").value=""; $("supPhone").value="";
   $("supNotes").value=""; $("supOpening").value="0";
   $("supFormTitle").textContent = "إضافة مورد";
 }
 
+function fillPayMethods(){
+  var sel = $("supPayMethod");
+  if(!sel) return;
+  var keep = sel.value;
+  var ms = SPM.activeList();
+  sel.innerHTML = ms.map(function(m){ return '<option value="'+esc(m.key)+'">'+esc(m.name)+'</option>'; }).join("");
+  if(keep && ms.some(function(m){ return m.key === keep; })) sel.value = keep;
+}
+
 async function openSupplier(id){
   if(!online()) return toast("كشف الحساب بيحتاج اتصال.");
   try{
+    try{ await SPM.load(); } catch(e){}
+    fillPayMethods();
     var d = await sbRpc("pos_supplier_detail", { p_token:S.sbToken, p_supplier:id });
     CURRENT = d;
     $("supDetail").classList.remove("hidden");
@@ -101,7 +157,7 @@ async function openSupplier(id){
         + '<td>'+fmtP(i.paid||0)+'</td><td>'+String(i.issued_at).slice(0,10)+'</td></tr>';
     }).join("") || '<tr><td colspan="4" class="empty-note">مفيش فواتير.</td></tr>';
     $("supPayments").innerHTML = (d.payments||[]).map(function(p){
-      return '<tr><td>'+fmtP(p.amount)+'</td><td>'+(p.method==="cash"?"نقدي":p.method==="bank"?"تحويل":"شيك")+'</td>'
+      return '<tr><td>'+fmtP(p.amount)+'</td><td>'+esc(SPM.label(p.method))+'</td>'
         + '<td>'+String(p.paid_at).slice(0,10)+'</td><td>'+esc(p.notes||"—")+'</td></tr>';
     }).join("") || '<tr><td colspan="4" class="empty-note">مفيش مدفوعات.</td></tr>';
   } catch(e){ toast("مقدرناش نجيب كشف الحساب: "+(e.message||e)); }
@@ -148,6 +204,8 @@ async function renderSuppliersView(){
     return;
   }
   note("");
+  try{ await SPM.load(); } catch(e){}
+  fillPayMethods();
   try { await loadSuppliers(); } catch(e){ note("مقدرناش نجيب الموردين: "+(e.message||e)); }
   renderSupList();
 }

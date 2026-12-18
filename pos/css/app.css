@@ -74,8 +74,10 @@ label{display:block;font-weight:700;font-size:13.5px;margin-bottom:6px;color:var
 .sidebar .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;border-bottom:1px solid rgba(255,255,255,.15);margin-bottom:14px}
 .sidebar .brand .mark{width:40px;height:40px;border-radius:10px;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:center;flex:none}
 .sidebar .brand .mark svg{width:24px;height:24px}
-.sidebar .brand b{font-family:'Cairo';font-size:16.5px;line-height:1.3;display:block}
-.sidebar .brand span{font-size:12px;opacity:.75}
+.sidebar .brand .brand-txt{min-width:0;flex:1 1 auto;display:flex;flex-direction:column;gap:2px}
+.sidebar .brand b{font-family:'Cairo';font-size:16px;line-height:1.35;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.sidebar .brand .brand-txt > span{font-size:11.5px;opacity:.75;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;line-height:1.5}
+.sidebar .brand .ver{display:inline;font-size:inherit;opacity:1;white-space:nowrap}
 .nav-btn{display:flex;align-items:center;gap:10px;width:100%;background:transparent;color:#dcefe6;text-align:right;padding:11px 12px;border-radius:10px;font-size:15px;margin-bottom:4px;min-height:48px}
 .nav-btn svg{width:20px;height:20px;flex:none;opacity:.9}
 .nav-btn:hover{background:rgba(255,255,255,.10)}
@@ -284,7 +286,8 @@ code.sql{display:block;background:#0d1512;color:#c9e8d8;border-radius:12px;paddi
 </style>
 
 /* إصدار الكاشير في الشريط الجانبي */
-.build-stamp{font-size:11px;opacity:.55;margin-top:6px;direction:ltr;text-align:right;letter-spacing:.2px}
+.build-stamp{font-size:10.5px;opacity:.55;margin:-10px 8px 10px;padding-bottom:6px;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.build-stamp .ver{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums}
 
 /* ===== تابات الفواتير (فواتير متعددة مفتوحة) ===== */
 .cart-tabs{display:flex;gap:6px;overflow-x:auto;padding:0 0 8px;margin:0 0 8px;border-bottom:1px solid rgba(255,255,255,.08)}

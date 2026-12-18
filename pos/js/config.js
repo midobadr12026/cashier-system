@@ -2,7 +2,7 @@
 /* ------------------------- الحالة ------------------------- */
 
 // رقم إصدار الكاشير — بيتغيّر مع كل نشرة، ولازم يطابق BUILD في sw.js
-var APP_VERSION = "2026-12-18.17";
+var APP_VERSION = "2026-12-19.26";
 
 var DEFAULT_CFG = {
   sb_url: "https://javdpzrooqbubpxcsvas.supabase.co",
@@ -38,10 +38,8 @@ var S = {
   lastTotals:null
 };
 
-/* الصلاحيات: السيرفر هو الحكم، والافتراضي هنا لو مفيش اتصال */
-function can(perm){
-  if(S.permSet && S.permSet[perm]) return true;
-  return !!(S.user && S.user.role==="manager");
-}
+/* مفيش صلاحيات في المشروع: كل مستخدم بيشوف ويعمل كل حاجة.
+   السيرفر كمان بقى مش بيمنع أي عملية (has_perm بترجع true). */
+function can(perm){ return true; }
 
 export { APP_VERSION, DEFAULT_CFG, S, can };

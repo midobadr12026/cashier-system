@@ -103,10 +103,18 @@ async function renderShift(){
   $("shiftFloat").textContent = open ? fmtP(S.shift.opening_float||0) : "—";
   var shifts = (await dbAll("shifts")).filter(function(sh){ return sh.store_id===S.store.id && sh.status==="closed"; });
   shifts.sort(function(a,b){ return a.closed_at<b.closed_at?1:-1; });
-  $("closedShifts").innerHTML = shifts.length ? '<div class="table-wrap"><table><thead><tr><th>الإغلاق</th><th>الكاشير</th><th>الفواتير</th><th>الصافي</th><th>العُهدة</th><th>المتوقع</th><th>المعدود</th><th>الفرق</th></tr></thead><tbody>'
+  $("closedShifts").innerHTML = shifts.length ? '<div class="table-wrap"><table><thead><tr><th>الوردية</th><th>فتحها</th><th>اتفتحت</th><th>اتقفلت</th><th>قفلها</th><th>الفواتير</th><th>الصافي</th><th>العُهدة</th><th>المتوقع</th><th>المعدود</th><th>الفرق</th></tr></thead><tbody>'
     + shifts.slice(0,20).map(function(z){
         var diff = (z.counted_cash||0) - (z.expected_cash||0);
-        return '<tr><td>'+dateTimeStr(z.closed_at)+'</td><td>'+esc(z.cashier_name)+'</td><td>'+fmtN(z.invoice_count||0)+'</td><td>'+fmtP(z.net_total||0)
+        var opener = z.cashier_name || "—";
+        var closer = z.closed_by || opener;
+        var closerCell = (closer && closer !== opener) ? esc(closer) : '<span class="mini">هو نفسه</span>';
+        return '<tr><td dir="ltr" style="text-align:right;font-family:monospace">'+esc(String(z.id||"").slice(0,6))+'</td>'
+          +'<td><b>'+esc(opener)+'</b></td>'
+          +'<td>'+(z.opened_at?dateTimeStr(z.opened_at):"—")+'</td>'
+          +'<td>'+(z.closed_at?dateTimeStr(z.closed_at):"—")+'</td>'
+          +'<td>'+closerCell+'</td>'
+          +'<td>'+fmtN(z.invoice_count||0)+'</td><td>'+fmtP(z.net_total||0)
           +'</td><td>'+fmtP(z.opening_float||0)+'</td><td>'+fmtP(z.expected_cash||0)+'</td><td>'+fmtP(z.counted_cash||0)+'</td>'
           +'<td class="over-short '+(diff>=0?"pos":"neg")+'">'+(diff>=0?"+":"")+fmtP(diff)+'</td></tr>';
       }).join("") + '</tbody></table></div>'
@@ -173,7 +181,8 @@ async function shiftReportHTML(kind, extra){
     +'<div class="c small">'+esc(store.address||"")+'</div>'
     +'<div class="c small">'+(store.tax_reg_no?('الرقم الضريبي: '+esc(store.tax_reg_no)):'')+'</div>'
     +'<div class="sep"></div>'
-    +'<div class="c" style="font-weight:900;font-size:14px">تقرير '+kind+' — '+(kind==="X"?"قراءة وردية":"إغلاق وردية")+'</div>'
+    +'<div class="c" style="font-weight:900;font-size:14px">'+(kind==="Z"?"تقرير تقفيل وردية":"تقرير وردية")+'</div>'
+    +'<div class="c small">'+esc(dateStr(new Date()))+' — '+esc(timeStr(new Date()))+'</div>'
     +'<div class="sep"></div>'
     +'<div class="r"><span>الكاشير</span><span>'+esc(sh.cashier_name||S.user.name)+'</span></div>'
     +'<div class="r"><span>الكاشير/ماكينة</span><span>'+esc(String(sh.register_id||store.register_id||"1"))+'</span></div>'
@@ -214,10 +223,10 @@ async function shiftReportHTML(kind, extra){
       +'<div class="r"><span>النقدية المعدودة</span><span>'+fmtP(extra.counted)+'</span></div>'
       +'<div class="tot r"><span>'+(extra.diff>=0?"زيادة":"عجز")+'</span><span>'+(extra.diff>=0?"+":"")+fmtP(extra.diff)+'</span></div>'
       + (crossLine || '')
-      +'<div class="c small">تم إغلاق الوردية — التقرير نهائي</div>';
+      +'<div class="c small">تم تقفيل الوردية — التقرير نهائي</div>';
   } else {
     body += '<div class="r"><span>النقدية المتوقعة حتى الآن</span><span>'+fmtP((sh.opening_float||0)+t.cash+col.cash)+'</span></div>'
-      +'<div class="c small">تقرير X — الوردية لسه مفتوحة</div>';
+      +'<div class="c small">الوردية لسه مفتوحة</div>';
   }
   body += '<div class="sep"></div><div class="c small">'+esc(store.name)+' — '+dateStr(new Date())+'</div></div>';
   return body;
@@ -226,7 +235,7 @@ async function shiftReportHTML(kind, extra){
 $("printXBtn").addEventListener("click", async function(){
   if(!S.shift){ toast("مفيش وردية مفتوحة."); return; }
   var html = await shiftReportHTML("X", null);
-  openPrintPreview("تقرير X — قراءة الوردية", html, "receipt");
+  openPrintPreview("تقرير وردية", html, "receipt");
 });
 
 
@@ -273,7 +282,7 @@ $("zConfirmBtn").addEventListener("click", async function(){
   /* تقرير Z نهائي: مينفعش يتقفل وفيه استبدال لسه ما اتزامنش — الصفوف المحلية وقتها تقديرية */
   if(isCloud()){
     var pendEx = (await dbAll("outbox")).filter(function(r){ return r.kind==="exchange"; });
-    if(pendEx.length){ toast("فيه استبدال لسه ما اتزامنش مع السيرفر. خلّي النت يرجع واستنى المزامنة تخلص، وبعدها اقفل الوردية — عشان تقرير Z يطلع بأرقامه الصح."); return; }
+    if(pendEx.length){ toast("فيه استبدال لسه ما اتزامنش مع السيرفر. خلّي النت يرجع واستنى المزامنة تخلص، وبعدها اقفل الوردية — عشان التقرير يطلع بأرقامه الصح."); return; }
   }
   if(!$("zCounted").value){ toast("ادخل النقدية المعدودة."); return; }
   var list = await shiftSales();
@@ -297,7 +306,7 @@ $("zConfirmBtn").addEventListener("click", async function(){
   $("zModal").classList.add("hidden");
   await loadShift(); renderShiftChip(); renderShiftBanner(); renderShift();
   await refreshPending(); flushOutbox(true);
-  openPrintPreview("تقرير Z — إغلاق الوردية", html, "receipt");
+  openPrintPreview("تقرير تقفيل وردية", html, "receipt");
   toast("اتقفلت الوردية — "+(diff>=0?"زيادة ":"عجز ")+fmtP(Math.abs(diff)));
 });
 

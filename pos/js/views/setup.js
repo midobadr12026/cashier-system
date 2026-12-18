@@ -122,7 +122,7 @@ $("setupForm").addEventListener("submit", async function(e){
     id: storeId, code: code, name: name, address: $("suAddress").value.trim(), phone: $("suPhone").value.trim(),
     tax_reg_no: $("suTax").value.trim(), register_id: ($("suRegister").value.trim()||"1"),
     vat_bp: Math.round((parseFloat($("suVat").value)||0)*100), vat_mode: $("suVatMode").value,
-    scale_mode: "weight", qr_payload: "", invoice_start: 1001,
+    qr_payload: "", invoice_start: 1001,
     pass: await makeHash(pass), created_at: new Date().toISOString(),
     subscription_type: null, subscription_ends_at: null
   };
