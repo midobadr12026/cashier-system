@@ -157,6 +157,7 @@ function switchCart(id){
   S.activeCartId = id;
   applyActiveToView();
   renderCart();
+  resetPanelToggles();
   refreshPanelLabels();
   focusBarcode();
 }
@@ -168,6 +169,7 @@ function addCart(){
   S.activeCartId = c.id;
   applyActiveToView();
   renderCart();
+  resetPanelToggles();
   focusBarcode();
   toast("فاتورة جديدة — اللي قبلها محفوظة");
 }
@@ -184,6 +186,7 @@ function closeCart(id){
   if(wasActive) S.activeCartId = S.carts[Math.min(idx, S.carts.length-1)].id;
   applyActiveToView();
   renderCart();
+  resetPanelToggles();
   focusBarcode();
 }
 
@@ -196,6 +199,7 @@ function finishActiveCart(){
   S.carts.push(c);
   S.activeCartId = c.id;
   applyActiveToView();
+  resetPanelToggles();
 }
 
 var cartsRestored = false;
@@ -475,6 +479,13 @@ function setToggle(btnId, blockId, open){
   var b = $(btnId), blk = $(blockId);
   if(blk) blk.classList.toggle("hidden", !open);
   if(b) b.classList.toggle("open", !!open);
+}
+
+/* كل الخانات بتبدأ مقفولة: مع كل فاتورة جديدة أو تبديل تاب أو تحميل للصفحة */
+function resetPanelToggles(){
+  setToggle("tgDiscount", "discountBlock", false);
+  setToggle("tgCustomer", "saleCustWrap", false);
+  setToggle("tgPay", "payBlock", false);
 }
 
 function isOpen(blockId){
