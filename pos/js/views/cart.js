@@ -409,7 +409,7 @@ function payPlan(tot){
   var total = (tot && tot.total) || 0;
   if(!S.split){
     var mid = S.pay || "cash";
-    var m = PM.bucketOf(mid);
+    var m = PM.isServerReady() ? PM.keyFor(mid) : PM.bucketOf(mid);
     if(m === "cash"){
       var tendered = parseMoney($("paidInput").value);
       if(tendered <= 0) tendered = total;
@@ -417,7 +417,7 @@ function payPlan(tot){
       return { list:[{method:"cash", amount:total}], method:"cash", mid:mid, paid:tendered,
                change:tendered-total, assigned:total };
     }
-    if(m === "credit"){
+    if(PM.isCreditKey(mid)){
       if(!selectedCustomer()) return { error: ($("saleCustomer") && $("saleCustomer").value) ? "العميل اللي مختاره مش تابع للمحل ده — اختار عميل تاني." : "البيع بالآجل محتاج اختيار عميل." };
       return { list:[{method:"credit", amount:total}], method:"credit", mid:mid, paid:0, change:0, assigned:total, credit:total };
     }

@@ -387,3 +387,25 @@ code.sql{display:block;background:#0d1512;color:#c9e8d8;border-radius:12px;paddi
 body.no-app-chrome .mobile-bar,
 body.no-app-chrome .cart-bar,
 body.no-app-chrome .drawer-backdrop{display:none!important}
+
+/* ===== زر إظهار/إخفاء القائمة الجانبية ===== */
+.nav-toggle{
+  display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:42px;height:42px;border-radius:10px;border:1px solid var(--line);
+  background:var(--surface);color:var(--ink);cursor:pointer;margin-inline-end:8px
+}
+.nav-toggle svg{width:22px;height:22px}
+.nav-toggle:hover{background:var(--surface2)}
+@media (min-width:761px){
+  body.nav-hidden .sidebar{display:none}
+  body.nav-hidden .app{display:block}
+}
+
+/* ===== زر الهامبرجر: شرطات مرسومة بالـ CSS (مش أيقونة خارجية) ===== */
+.nav-toggle .bars{display:flex;flex-direction:column;justify-content:space-between;width:20px;height:14px}
+.nav-toggle .bars i{display:block;width:20px;height:2.5px;border-radius:2px;background:var(--ink)}
+body.nav-hidden .nav-toggle{background:var(--green-dark);border-color:var(--green-dark)}
+body.nav-hidden .nav-toggle .bars i{background:#fff}
+
+/* على الموبايل فيه «القائمة» في الشريط السفلي، فزر الهامبرجر فوق مش محتاجينه */
+@media (max-width:760px){ .nav-toggle{display:none!important} }

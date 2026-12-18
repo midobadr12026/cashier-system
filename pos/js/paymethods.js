@@ -5,6 +5,7 @@
    والفاتورة باسمها. */
 
 import { metaGet, metaSet } from "./db.js";
+import { sbRpc } from "./api.js";
 import { S } from "./config.js";
 
 var KEY = "pay_methods";
@@ -18,6 +19,8 @@ export var BUCKETS = [
 ];
 
 var methods = null;
+var serverReady = false;
+var serverChecked = false;
 
 function storeKey(){ return (S && S.store && S.store.id) ? S.store.id : "default"; }
 
@@ -53,11 +56,16 @@ export function iconOf(id){ var m = byId(id); return m ? (m.icon || "•") : "�
 
 export async function saveMethods(newList){
   var clean = newList.map(function(m,i){
+    var bucket = (BUCKETS.filter(function(b){ return b.id === m.bucket; })[0] ? m.bucket : "cash");
+    var isCash = (m.is_cash != null) ? !!m.is_cash : (bucket === "cash");
+    var isCredit = (m.is_credit != null) ? !!m.is_credit : (bucket === "credit");
     return { id:m.id, name:String(m.name||"").trim() || "طريقة", icon:m.icon || "•",
-             bucket:(BUCKETS.filter(function(b){ return b.id === m.bucket; })[0] ? m.bucket : "cash"),
+             bucket:(serverReady ? m.id : bucket), is_cash:isCash, is_credit:isCredit,
              active:m.active !== false, order:i };
   });
   methods = clean;
+  var srv = await saveMethodsServer(clean);
+  if(srv) return srv;
   var all = null;
   try { all = await metaGet(KEY); } catch(e){ all = null; }
   all = all || {};
@@ -67,3 +75,61 @@ export async function saveMethods(newList){
 }
 
 export function newMethodId(){ return "pm_" + Math.random().toString(36).slice(2,9); }
+
+
+/* ============ المزامنة مع السيرفر ============
+   لو قاعدة بيانات المحل فيها جدول طرق الدفع (النسخة الجديدة) بنقرأ ونكتب هناك
+   عشان كل الأجهزة تشوف نفس القائمة. لو الجدول لسه مش موجود (محل قديم) بنشتغل
+   على الجهاز وبنجمّع الطرق على حساباتها الخمسة زي الأول. */
+export function isServerReady(){ return serverReady; }
+
+export async function syncFromServer(){
+  if(serverChecked) return methods;
+  serverChecked = true;
+  try{
+    if(!(S && S.sbToken)) return methods;
+    var r = await sbRpc("pos_pay_methods_list", { p_token:S.sbToken });
+    var ms = (r && r.methods) || null;
+    if(ms && ms.length){
+      serverReady = true;
+      methods = ms.map(function(m,i){
+        return { id:m.key, name:m.name, icon:m.icon || "•", bucket:m.key,
+                 is_cash:!!m.is_cash, is_credit:!!m.is_credit, active:m.active !== false, order:(m.sort==null?i:m.sort) };
+      });
+      try{ await saveLocal(methods); }catch(e){}
+    }
+  }catch(e){ serverReady = false; }
+  return methods;
+}
+
+async function saveLocal(list){
+  var all = null;
+  try { all = await metaGet(KEY); } catch(e){ all = null; }
+  all = all || {};
+  all[storeKey()] = list;
+  await metaSet(KEY, all);
+}
+
+export async function saveMethodsServer(list){
+  if(!serverReady) return null;
+  try{
+    var payload = { methods: list.map(function(m,i){
+      return { key:m.id, name:m.name, icon:m.icon, is_cash:!!m.is_cash, is_credit:!!m.is_credit, sort:i, active:m.active !== false };
+    })};
+    var r = await sbRpc("pos_pay_methods_save", { p_token:S.sbToken, p_payload:payload });
+    var ms = (r && r.methods) || null;
+    if(ms && ms.length){
+      methods = ms.map(function(m,i){
+        return { id:m.key, name:m.name, icon:m.icon || "•", bucket:m.key,
+                 is_cash:!!m.is_cash, is_credit:!!m.is_credit, active:m.active !== false, order:(m.sort==null?i:m.sort) };
+      });
+      try{ await saveLocal(methods); }catch(e){}
+      return methods;
+    }
+  }catch(e){}
+  return null;
+}
+
+export function isCashKey(k){ var m = byId(k); if(m) return !!m.is_cash || m.id === "cash"; return k === "cash"; }
+export function isCreditKey(k){ var m = byId(k); if(m) return !!m.is_credit || m.id === "credit"; return k === "credit"; }
+export function keyFor(id){ var m = byId(id); return m ? m.id : id; }

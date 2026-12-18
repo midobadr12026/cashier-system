@@ -1,5 +1,6 @@
 import { auditRecord, flushOutbox, isCloud, loadShift, outboxPut, refreshPending } from "../api.js";
 import { S } from "../config.js";
+import * as PM from "../paymethods.js";
 import { dbAll, idbTx } from "../db.js";
 import { PAY_METHODS, salePayments } from "../money.js";
 import { openPrintPreview } from "../receipt.js";
@@ -44,29 +45,49 @@ async function shiftCollections(){
 
 /* الوردية بتتحسب لكل طريقة دفع على حدة: نقدي / شبكة / فيزا / محفظة.
    صافي كل طريقة = مبيعاتها ناقص مرتجعاتها، ومجموعهم = صافي الوردية. */
+/* مجموع الطرق اللي بتتحسب كاش في الدرج (بما فيها «نقدي») */
+function cashLikeNet(t){
+  var total = 0;
+  try{
+    var seen = {};
+    PM.list().forEach(function(m){
+      if(PM.isCashKey(m.id)){
+        var v = (t && t.netByKey && t.netByKey[m.id] != null) ? t.netByKey[m.id] : (m.id === "cash" ? t.cash : 0);
+        total += (v || 0); seen[m.id] = true;
+      }
+    });
+    if(!seen["cash"] && t) total += (t.cash || 0);
+  }catch(e){ total = (t && t.cash) || 0; }
+  return total;
+}
+
 function shiftTotals(list){
   var sum = function(arr){ return arr.reduce(function(a,s){ return a+s.total; },0); };
   var sales = list.filter(function(s){ return s.type==="sale"; });
   var rets = list.filter(function(s){ return s.type==="return"; });
   var gross = {}, back = {};
-  PAY_METHODS.forEach(function(m){ gross[m] = 0; back[m] = 0; });
+  var keys = PAY_METHODS.slice();
+  try{ PM.list().forEach(function(m){ if(keys.indexOf(m.id) < 0) keys.push(m.id); }); }catch(e){}
+  keys.forEach(function(m){ gross[m] = 0; back[m] = 0; });
   sales.forEach(function(s){
     var p = salePayments(s);
-    PAY_METHODS.forEach(function(m){ gross[m] += (p[m]||0); });
+    keys.forEach(function(m){ gross[m] += (p[m]||0); });
   });
   rets.forEach(function(s){
     var p = salePayments(s);
-    PAY_METHODS.forEach(function(m){ back[m] += (p[m]||0); });
+    keys.forEach(function(m){ back[m] += (p[m]||0); });
   });
   var netBy = {}, sumNet = 0;
   PAY_METHODS.forEach(function(m){ netBy[m] = gross[m] - back[m]; sumNet += netBy[m]; });
+  var netByKey = {};
+  Object.keys(gross).forEach(function(k){ netByKey[k] = (gross[k]||0) - (back[k]||0); });
   return { count:list.length, salesCount:sales.length, retCount:rets.length,
     salesTotal:sum(sales), retTotal:sum(rets), net:sum(sales)-sum(rets),
     cash:netBy.cash, card:netBy.card, visa:netBy.visa, wallet:netBy.wallet, credit:netBy.credit,
     cashGross:gross.cash, cardGross:gross.card, visaGross:gross.visa, walletGross:gross.wallet,
     cashReturns:back.cash, cardReturns:back.card, visaReturns:back.visa, walletReturns:back.wallet,
     creditGross:gross.credit, creditReturns:back.credit,
-    byMethodTotal:sumNet,
+    byMethodTotal:sumNet, netByKey:netByKey,
     discount:list.reduce(function(a,s){ return a+(s.discount||0); },0),
     vat:list.reduce(function(a,s){ return a+(s.type==="return"?-s.vat:s.vat); },0) };
 }
@@ -214,7 +235,7 @@ $("printZBtn").addEventListener("click", async function(){
   var list = await shiftSales();
   var t = shiftTotals(list);
   var col = await shiftCollections();
-  var expected = (S.shift.opening_float||0) + t.cash + col.cash;
+  var expected = (S.shift.opening_float||0) + cashLikeNet(t) + col.cash;
   $("zSummary").innerHTML = '<div class="stat-line"><span>صافي مبيعات الوردية</span><b>'+fmtP(t.net)+'</b></div>'
     +'<div class="stat-line"><span>صافي نقدي</span><b>'+fmtP(t.cash)+'</b></div>'
     +'<div class="stat-line"><span>صافي شبكة</span><b>'+fmtP(t.card)+'</b></div>'
@@ -236,7 +257,7 @@ $("zCounted").addEventListener("input", async function(){
   var list = await shiftSales();
   var t = shiftTotals(list);
   var col = await shiftCollections();
-  var expected = (S.shift?S.shift.opening_float||0:0) + t.cash + col.cash;
+  var expected = (S.shift?S.shift.opening_float||0:0) + cashLikeNet(t) + col.cash;
   var counted = parseMoney(this.value);
   if(!this.value){ $("zCalc").innerHTML=""; return; }
   var diff = counted - expected;
@@ -258,7 +279,7 @@ $("zConfirmBtn").addEventListener("click", async function(){
   var list = await shiftSales();
   var t = shiftTotals(list);
   var col = await shiftCollections();
-  var expected = (S.shift.opening_float||0) + t.cash + col.cash;
+  var expected = (S.shift.opening_float||0) + cashLikeNet(t) + col.cash;
   var counted = parseMoney($("zCounted").value);
   var diff = counted - expected;
   var sh = Object.assign({}, S.shift, {

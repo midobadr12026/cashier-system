@@ -221,3 +221,58 @@ import("./paymethods.js").then(function(PM){
   return PM.loadMethods().then(function(){ return import("./views/cashier.js"); })
     .then(function(C){ if(C && C.renderPayButtons) C.renderPayButtons(); });
 }).catch(function(){});
+
+/* ===== إظهار/إخفاء القائمة الجانبية بزر الهامبرجر =====
+   بنغيّر عرض الشريط نفسه (inline) مش بالكود بس، عشان يشتغل حتى لو نسخة
+   قديمة من الـ CSS لسه في الكاش، والضغط بيتفهم بالتفويض على المستند. */
+(function(){
+  var MQ = window.matchMedia("(max-width:760px)");
+  function side(){ return document.querySelector(".sidebar"); }
+  function apply(){
+    var el = side();
+    if(!el) return;
+    if(MQ.matches){
+      el.style.display = "";
+      document.body.classList.remove("nav-hidden");
+      return;
+    }
+    var hidden = localStorage.getItem("pos_nav_hidden") === "1";
+    el.style.display = hidden ? "none" : "";
+    document.body.classList.toggle("nav-hidden", hidden);
+  }
+  apply();
+  if(MQ.addEventListener) MQ.addEventListener("change", apply); else if(MQ.addListener) MQ.addListener(apply);
+  document.addEventListener("click", function(e){
+    var btn = e.target && e.target.closest ? e.target.closest("#navToggle") : null;
+    if(!btn) return;
+    e.preventDefault();
+    if(MQ.matches){
+      var more = document.getElementById("mbMore");
+      if(more){ more.click(); return; }
+      var el = side(), bd = document.getElementById("drawerBackdrop");
+      if(el){ el.classList.toggle("open"); if(bd) bd.classList.toggle("hidden", !el.classList.contains("open")); }
+      return;
+    }
+    var hidden = localStorage.getItem("pos_nav_hidden") === "1";
+    localStorage.setItem("pos_nav_hidden", hidden ? "0" : "1");
+    apply();
+  });
+  setInterval(apply, 1500);
+})();
+
+/* ===== الهبوط على الكاشير دايماً =====
+   بنمسح أي صفحة محفوظة من «تذكرني»، وبنجبر الشاشة على الكاشير بعد التحميل
+   وبعد الرجوع للتطبيق، مهما كانت آخر صفحة. */
+(function(){
+  function forceCashier(){
+    try{
+      var rm = JSON.parse(localStorage.getItem("pos_remember_v1") || "null");
+      if(rm && rm.view){ delete rm.view; localStorage.setItem("pos_remember_v1", JSON.stringify(rm)); }
+    }catch(e){}
+    var app = document.getElementById("app");
+    if(app && !app.classList.contains("hidden")){
+      try{ switchView("pos"); }catch(e){}
+    }
+  }
+  window.addEventListener("load", function(){ setTimeout(forceCashier, 700); });
+})();

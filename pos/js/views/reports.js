@@ -105,12 +105,65 @@ async function renderReports(){
     creditToday += sign * (p.credit||0);
     if(s.type==="sale" && (p.credit||0) > 0) creditCount++;
   });
+
+
+/* ---- طرق الدفع: سطر لكل طريقة اليوم (بما فيها الجديدة) ---- */
+async function renderReportMethods(){
+  var host = $("view-reports");
+  if(!host) return;
+  var card = $("reportMethodsPanel");
+  if(!card){
+    card = document.createElement("div");
+    card.id = "reportMethodsPanel";
+    card.className = "card";
+    card.style.marginTop = "16px";
+    host.appendChild(card);
+  }
+  var rows = [];
+  if(isCloud() && S.sbToken && navigator.onLine){
+    try{
+      var d0 = new Date(); d0.setHours(0,0,0,0);
+      var d1 = new Date(d0.getTime() + 86400000);
+      var r = await sbRpc("pos_report_day_methods", { p_token:S.sbToken, p_from:d0.toISOString(), p_to:d1.toISOString() });
+      rows = (r && r.methods) || [];
+    }catch(e){ rows = []; }
+  }
+  if(!rows.length){
+    /* من غير سيرفر: من فواتير الجهاز */
+    var live = (await dbAll("sales")).filter(function(s){ return s.store_id===S.store.id && !s.void && new Date(s.created_at).toDateString()===new Date().toDateString(); });
+    var agg = {};
+    live.forEach(function(s){
+      var p = salePayments(s), sign = (s.type==="return" ? -1 : 1);
+      Object.keys(p).forEach(function(k){
+        if(k === "list") return;
+        var v = Number(p[k]||0); if(!v) return;
+        agg[k] = agg[k] || { key:k, net:0, count:0 };
+        agg[k].net += sign*v;
+      });
+    });
+    rows = Object.keys(agg).map(function(k){
+      return { key:k, name:PM.label(k), is_cash:PM.isCashKey(k), is_credit:PM.isCreditKey(k), net:agg[k].net, count:agg[k].count };
+    });
+  }
+  if(!rows.length){ card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  var total = rows.reduce(function(a,r){ return a + Number(r.net||0); },0);
+  card.innerHTML = '<h3 style="margin-top:0">طرق الدفع النهارده</h3>'
+    + '<div class="totals" style="border:none;padding:0">'
+    + rows.map(function(r){
+        var tags = (r.is_cash ? ' <span class="promo-tag">كاش في الدرج</span>' : '') + (r.is_credit ? ' <span class="promo-tag">آجل</span>' : '');
+        return '<div class="row"><span>'+esc(r.name || PM.label(r.key)) + tags + '</span><b>'+fmtP(Number(r.net||0))+'</b></div>';
+      }).join("")
+    + '<div class="row grand"><span>الإجمالي</span><span>'+fmtP(total)+'</span></div>'
+    + '</div>';
+}
   var _pays = (await dbAll("customer_ledger")).filter(function(r){
     return r.store_id===S.store.id && r.kind==="payment" && new Date(r.created_at).toDateString()===new Date().toDateString();
   });
   var _payBy = { cash:0, card:0, wallet:0 };
   _pays.forEach(function(r){ var m=r.method||"cash"; _payBy[m]=(_payBy[m]||0)+Math.abs(r.amount||0); });
   var _payTotal = _payBy.cash + _payBy.card + _payBy.wallet;
+  renderReportMethods().catch(function(){});
   if(shop){
     var _sc = shop.customers || {}, _scol = shop.collections || {};
     recv = _sc.receivable||0; pts = _sc.points||0; overLimit = _sc.over_limit||0; custCount = _sc.count||0;

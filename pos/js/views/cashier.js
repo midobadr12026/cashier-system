@@ -103,6 +103,8 @@ if(payWrap){
   });
 }
 
+var _pmSynced = false;
+
 function renderPayButtons(){
   var wrap = document.getElementById("payMethods");
   if(!wrap) return;
@@ -112,6 +114,19 @@ function renderPayButtons(){
       + (m.icon||"•") + ' ' + esc(m.name) + '</button>';
   }).join("");
   payBtns = wrap.querySelectorAll(".pay-btn");
+  if(!_pmSynced && PM.syncFromServer){
+    _pmSynced = true;
+    PM.syncFromServer().then(function(){
+      var w2 = document.getElementById("payMethods");
+      if(!w2) return;
+      var ms2 = PM.activeMethods();
+      w2.innerHTML = ms2.map(function(m){
+        return '<button type="button" class="pay-btn'+(S.pay===m.id?" active":"")+'" data-pay="'+esc(m.id)+'">'
+          + (m.icon||"•") + ' ' + esc(m.name) + '</button>';
+      }).join("");
+      payBtns = w2.querySelectorAll(".pay-btn");
+    }).catch(function(){});
+  }
 }
 
 var splitBtn = $("splitToggle");
