@@ -188,7 +188,7 @@ $("storeForm").addEventListener("submit", async function(e){
     if(isCloud()){
       try {
         var r = await sbRpc("pos_store_login", { p_code:code, p_password:pass });
-        if(!r || !r.store) return fail("كود المحل أو كلمة السر غلط.");
+        if(!r || !r.store) return fail("كود المحل أو كلمة السر غلط. لو المحل ده لسه مااتعملش على السيرفر، اعمل «تهيئة محل جديد على الجهاز ده» من تحت.");
         S.store = r.store;
         S.users = (r.users||[]).map(function(u){ return { id:u.id, store_id:r.store.id, name:u.name, role:u.role, active:true }; });
         S.sbToken = r.token || null;
@@ -229,7 +229,10 @@ $("storeForm").addEventListener("submit", async function(e){
       S.users = (await dbAll("users")).filter(function(u){ return u.store_id===st.id && u.active!==false; });
     }
   } catch(ex){
-    return fail("تعذّر الدخول: "+(ex.message||ex));
+    var _m = String(ex && ex.message || ex);
+    if(isCloud() && _m.indexOf("كود المحل أو كلمة السر غلط")>=0)
+      _m += " — لو المحل ده لسه مااتعملش على السيرفر، اعمل «تهيئة محل جديد على الجهاز ده» من تحت.";
+    return fail("تعذّر الدخول: "+_m);
   }
   if(!S.users.length) return fail("مفيش مستخدمين متسجلين على المحل ده. لازم مدير يضيف مستخدم من الإعدادات.");
   var rmS = $("rememberStore");

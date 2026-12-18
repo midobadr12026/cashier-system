@@ -382,3 +382,8 @@ code.sql{display:block;background:#0d1512;color:#c9e8d8;border-radius:12px;paddi
   .toolbar{flex-wrap:wrap;gap:8px}
   .toolbar .btn,.toolbar button{flex:1 1 auto}
 }
+
+/* ===== مافيش تنقّل قبل الدخول ===== */
+body.no-app-chrome .mobile-bar,
+body.no-app-chrome .cart-bar,
+body.no-app-chrome .drawer-backdrop{display:none!important}

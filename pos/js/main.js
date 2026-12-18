@@ -183,3 +183,21 @@ export { boot };
   window.addEventListener("resize", function(){ setTimeout(mark,150); });
   setInterval(mark, 1200);
 })();
+
+/* إخفاء شريط التنقل قبل تسجيل الدخول (شاشات الدخول/التهيئة) */
+(function(){
+  var appEl = document.getElementById("app");
+  function sync(){
+    if(!appEl) return;
+    var authed = !appEl.classList.contains("hidden");
+    document.body.classList.toggle("no-app-chrome", !authed);
+    if(!authed){
+      var side = document.querySelector(".sidebar");
+      if(side && side.classList.contains("open")){ side.classList.remove("open"); }
+      var bd = document.getElementById("drawerBackdrop");
+      if(bd) bd.classList.add("hidden");
+    }
+  }
+  sync();
+  setInterval(sync, 300);
+})();
