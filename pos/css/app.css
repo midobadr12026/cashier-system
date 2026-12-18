@@ -412,3 +412,12 @@ body.nav-hidden .nav-toggle .bars i{background:#fff}
 
 /* على الموبايل فيه «القائمة» في الشريط السفلي، فزر الهامبرجر فوق مش محتاجينه */
 @media (max-width:760px){ .nav-toggle{display:none!important} }
+
+/* سطر السعر مع زرار تعديل سريع في فورم الصنف */
+.price-row{display:flex;gap:6px;align-items:center}
+.price-row input{flex:1 1 auto;min-width:0}
+.price-edit{white-space:nowrap;padding:6px 8px;font-size:12px}
+/* قائمة اقتراحات الأصناف تحت خانة الاسم/الباركود */
+.sug-box{font-family:inherit}
+.sug-row:hover{background:var(--surface2)}
+.sug-row:last-child{border-bottom:0!important}

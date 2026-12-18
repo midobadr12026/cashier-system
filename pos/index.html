@@ -837,8 +837,10 @@
         <div><label for="pfCat">القسم</label><select id="pfCat" required></select><div class="mini" id="pfCatHint" style="margin-top:4px">القسم بيتضاف من كارت «الأقسام» فوق</div><input id="pfCatText" class="hidden" placeholder="اسم القسم" /></div>
         <div><label for="pfUnit">الوحدة</label><select id="pfUnit"><option value="piece">قطعة</option><option value="carton">كرتونة</option></select></div>
         <div id="pfFactorWrap"><label for="pfFactor">عدد القطع في الكرتونة</label><input id="pfFactor" type="number" min="1" step="1" value="1" dir="ltr" style="text-align:left" /><div class="mini" style="margin-top:4px">للمشتريات بس: عدد القطع اللي بتتحول لكمية الصنف</div></div>
-        <div><label for="pfBuy">سعر الشراء (ج) <span id="pfBuyUnit">للقطعة</span></label><input id="pfBuy" type="number" min="0" step="0.25" required dir="ltr" style="text-align:left" /></div>
-        <div><label for="pfSell">سعر البيع (ج) <span id="pfSellUnit">للقطعة</span></label><input id="pfSell" type="number" min="0" step="0.25" required dir="ltr" style="text-align:left" /></div>
+        <div><label for="pfBuy">سعر الشراء (ج) <span id="pfBuyUnit">للقطعة</span></label>
+          <div class="price-row"><input id="pfBuy" type="number" min="0" step="0.25" required dir="ltr" style="text-align:left" /><button type="button" class="btn-ghost btn-sm price-edit" id="pfBuyEdit" title="تعديل سعر الشراء">✎ تعديل</button></div></div>
+        <div><label for="pfSell">سعر البيع (ج) <span id="pfSellUnit">للقطعة</span></label>
+          <div class="price-row"><input id="pfSell" type="number" min="0" step="0.25" required dir="ltr" style="text-align:left" /><button type="button" class="btn-ghost btn-sm price-edit" id="pfSellEdit" title="تعديل سعر البيع">✎ تعديل</button></div></div>
         <div><label for="pfQty">الكمية الحالية (<span id="pfQtyUnit">قطعة</span>)</label><input id="pfQty" type="number" min="0" step="0.001" required dir="ltr" style="text-align:left" /></div>
         <div><label for="pfMin">حد تنبيه النقص (<span id="pfMinUnit">قطعة</span>)</label><input id="pfMin" type="number" min="0" step="1" required dir="ltr" style="text-align:left" /></div>
       </div>

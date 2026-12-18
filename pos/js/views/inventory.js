@@ -268,6 +268,7 @@ function openProdModal(pid, opts){
   if(opts && opts.thenAddToCart){ _afterSaveAdd = { barcode: String(opts.barcode || "") }; }
   applyUnitUI($("pfUnit").value);
   ensureNewCatRow();
+  wireProdSuggest();
   if($("pfNewCatRow")) $("pfNewCatRow").classList.add("hidden");
   if($("pfCat") && !$("pfCat")._newCatWired){
     $("pfCat")._newCatWired = true;
@@ -282,7 +283,7 @@ function openProdModal(pid, opts){
   if(opts && opts.barcode && !p){ try{ $("pfName").focus(); }catch(e){} }
 }
 
-$("prodCancel").addEventListener("click", function(){ $("prodModal").classList.add("hidden"); });
+$("prodCancel").addEventListener("click", function(){ closeSug(); $("prodModal").classList.add("hidden"); });
 
 
 $("prodForm").addEventListener("submit", async function(e){
@@ -615,7 +616,7 @@ async function impRun(){
 }
 
 
-/* ===================== طباعة ملصقات بالجملة ===================== */
+/* ===================== طباعة باركودات بالجملة ===================== */
 
 async function renderLabelPanel(){
   var host = $("view-inventory");
@@ -624,12 +625,12 @@ async function renderLabelPanel(){
   var cats = Array.from(new Set(S.products.map(function(p){ return p.category || "باقي"; })));
   var card = document.createElement("div");
   card.className = "card"; card.id = "labelPanel"; card.style.marginBottom = "16px";
-  card.innerHTML = '<h3 style="margin-top:0">طباعة ملصقات بالجملة</h3>'
-    + '<p class="hint-line">اختار قسم أو كل الأصناف، وحدد كام ملصق لكل صنف، وهتطبع على نفس مسار الطباعة المختار في الإعدادات.</p>'
+  card.innerHTML = '<h3 style="margin-top:0">طباعة باركودات بالجملة</h3>'
+    + '<p class="hint-line">اختار قسم أو كل الأصناف، وحدد كام باركود لكل صنف، وهتطبع على نفس مسار الطباعة المختار في الإعدادات.</p>'
     + '<div class="form-grid"><div><label for="lbCat">القسم</label><select id="lbCat"><option value="">كل الأصناف</option>'
     + cats.map(function(c){ return '<option value="'+esc(c)+'">'+esc(c)+'</option>'; }).join("")
-    + '</select></div><div><label for="lbCopies">ملصقات لكل صنف</label><input id="lbCopies" type="number" min="1" max="50" step="1" value="2" dir="ltr" /></div></div>'
-    + '<div class="toolbar" style="margin-top:10px"><button class="btn-green btn-sm" id="lbPrintBtn">اطبع الملصقات</button>'
+    + '</select></div><div><label for="lbCopies">باركودات لكل صنف</label><input id="lbCopies" type="number" min="1" max="50" step="1" value="2" dir="ltr" /></div></div>'
+    + '<div class="toolbar" style="margin-top:10px"><button class="btn-green btn-sm" id="lbPrintBtn">اطبع الباركودات</button>'
     + '<span class="mini" id="lbInfo" style="margin-inline-start:8px"></span></div>';
   host.appendChild(card);
   var b = $("lbPrintBtn");
@@ -640,16 +641,109 @@ async function renderLabelPanel(){
     if(!list.length){ toast("مفيش أصناف في القسم ده."); return; }
     var batch = [];
     list.forEach(function(p){ for(var i = 0; i < n; i++) batch.push(p); });
-    var info = $("lbInfo"); if(info) info.textContent = "بنجهّز "+fmtN(batch.length)+" ملصق…";
+    var info = $("lbInfo"); if(info) info.textContent = "بنجهّز "+fmtN(batch.length)+" باركود…";
     try{
       await printLabels(batch, { w:40 });
-      if(info) info.textContent = "اتفتح "+fmtN(batch.length)+" ملصق ✓";
+      if(info) info.textContent = "اتفتح "+fmtN(batch.length)+" باركود ✓";
     }catch(err){
       if(info) info.textContent = "";
-      toast("فشلت طباعة الملصقات: "+(err.message||err));
+      toast("فشلت طباعة الباركودات: "+(err.message||err));
     }
   });
 }
+
+
+/* ===================== اقتراحات أصناف في فورم الصنف =====================
+   خانة الاسم وخانة الباركود بيفلتروا الأصناف الموجودة كل ما يكتب حرف،
+   والاختيار بيحمّل الصنف بكل قيمه (الأسعار اللي اتكوّدت قبل كده). */
+var _sugBox = null;
+
+function closeSug(){
+  if(_sugBox){ try{ _sugBox.remove(); }catch(e){} _sugBox = null; }
+}
+
+function showSug(input, items, pick){
+  closeSug();
+  if(!items.length) return;
+  var w = Math.max(280, input.getBoundingClientRect().width);
+  var r = input.getBoundingClientRect();
+  var box = document.createElement("div");
+  box.className = "sug-box";
+  box.style.cssText = "position:fixed;z-index:9999;background:#fff;border:1px solid var(--line);"
+    + "border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);max-height:260px;overflow:auto;width:" + w + "px;";
+  box.style.top = (r.bottom + 4) + "px";
+  var rtl = (document.documentElement.getAttribute("dir") || "rtl") === "rtl";
+  box.style.left = (rtl ? Math.max(8, r.right - w) : r.left) + "px";
+  items.forEach(function(p){
+    var row = document.createElement("button");
+    row.type = "button";
+    row.className = "sug-row";
+    row.style.cssText = "display:flex;gap:10px;justify-content:space-between;align-items:center;width:100%;"
+      + "background:none;border:0;border-bottom:1px solid var(--line);padding:9px 10px;text-align:right;cursor:pointer;font-family:inherit";
+    row.innerHTML = '<span style="min-width:0"><b>' + esc(p.name) + '</b><br>'
+      + '<span class="mini" dir="ltr">' + esc(p.barcode || "") + '</span></span>'
+      + '<span class="mini" style="white-space:nowrap">شراء ' + fmtPnum(p.buy_price || 0)
+      + ' · بيع ' + fmtPnum(p.sell_price || 0) + '</span>';
+    row.addEventListener("mousedown", function(e){ e.preventDefault(); pick(p); closeSug(); });
+    box.appendChild(row);
+  });
+  document.body.appendChild(box);
+  _sugBox = box;
+}
+
+function wireProdSuggest(){
+  [["pfName"], ["pfBarcode"]].forEach(function(pair){
+    var el = $(pair[0]);
+    if(!el || el._sugWired) return;
+    el._sugWired = true;
+    el.addEventListener("input", function(){
+      var q = (this.value || "").trim();
+      if(!q){ closeSug(); return; }
+      var items = (S.products || []).filter(function(p){
+        return String(p.name || "").indexOf(q) >= 0 || String(p.barcode || "").indexOf(q) >= 0;
+      }).slice(0, 8);
+      showSug(this, items, function(p){ openProdModal(p.id); });
+    });
+    el.addEventListener("blur", function(){ setTimeout(closeSug, 180); });
+    el.addEventListener("keydown", function(e){ if(e.key === "Escape") closeSug(); });
+  });
+}
+
+/* تعديل سعر واحد من غير ما تخرج من الشاشة — بيتحفظ على طول وبيتسجل في السجل */
+async function quickPriceSave(field){
+  var id = $("pfId").value;
+  if(!id) return toast("اختار صنف من القايمة الأول، وبعدها عدّل سعره.");
+  var inp = $(field === "buy" ? "pfBuy" : "pfSell");
+  var label = field === "buy" ? "سعر الشراء" : "سعر البيع";
+  var cur = parseMoney(inp.value);
+  var ans = prompt(label + " الجديد بالجنيه (الحالي " + (cur / 100).toFixed(2) + "):", (cur / 100).toFixed(2));
+  if(ans === null) return;
+  var val = parseMoney(ans);
+  if(!(val > 0)) return toast("السعر لازم يكون أكبر من صفر.");
+  var p = await dbGet("products", id);
+  if(!p) return toast("الصنف مش موجود على الجهاز.");
+  var oldVal = field === "buy" ? (p.buy_price || 0) : (p.sell_price || 0);
+  if(oldVal === val){ inp.value = (val / 100).toFixed(2); return toast("السعر زي ما هو."); }
+  if(field === "buy") p.buy_price = val; else p.sell_price = val;
+  p.updated_at = new Date().toISOString();
+  await dbPut("products", p);
+  await idbTx(["audit", "outbox"], "readwrite", function(t){
+    auditRecord(t, "price_edit", "تعديل سعر " + p.name + ": " + label + " " + fmtPnum(oldVal) + " ← " + fmtPnum(val), "product:" + p.id);
+    if(isCloud()) outboxPut(t, "product", p, p.id);
+  });
+  inp.value = (val / 100).toFixed(2);
+  await loadProducts();
+  renderInventory(); renderProducts();
+  await refreshPending(); flushOutbox(true);
+  toast("اتعدل " + label + ": " + p.name + " — " + fmtP(val));
+}
+
+(function(){
+  var b1 = document.getElementById("pfBuyEdit");
+  if(b1 && !b1._wired){ b1._wired = true; b1.addEventListener("click", function(){ quickPriceSave("buy").catch(function(e){ toast(e.message || "مقدرناش نعدّل السعر"); }); }); }
+  var b2 = document.getElementById("pfSellEdit");
+  if(b2 && !b2._wired){ b2._wired = true; b2.addEventListener("click", function(){ quickPriceSave("sell").catch(function(e){ toast(e.message || "مقدرناش نعدّل السعر"); }); }); }
+})();
 
 export { expiryState, renderInventory, openProdModal, loadCategories, renderCatTable, renderImportPanel, renderLabelPanel, openQuickCode };
 
