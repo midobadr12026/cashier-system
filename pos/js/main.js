@@ -120,3 +120,66 @@ boot();
 
 
 export { boot };
+
+
+/* ===== تحسينات الهاتف: الشريط السفلي، الدرج، شريط السلة ===== */
+(function(){
+  var side = document.querySelector(".sidebar");
+  var bar  = document.getElementById("mobileBar");
+  var bd   = document.getElementById("drawerBackdrop");
+  var cb   = document.getElementById("cartBar");
+  if(!side || !bar || !bd) return;
+
+  function openDrawer(on){
+    side.classList.toggle("open", on);
+    bd.classList.toggle("hidden", !on);
+  }
+  function setActive(v){
+    var bs = bar.querySelectorAll(".mb-btn");
+    for(var i=0;i<bs.length;i++) bs[i].classList.toggle("active", bs[i].getAttribute("data-target")===v);
+  }
+  bar.addEventListener("click", function(e){
+    var b = e.target.closest(".mb-btn");
+    if(!b) return;
+    if(b.id==="mbMore"){ openDrawer(!side.classList.contains("open")); return; }
+    var v = b.getAttribute("data-target");
+    var src = document.querySelector('#mainNav .nav-btn[data-view="'+v+'"]');
+    if(src) src.click();
+    openDrawer(false);
+    setActive(v);
+  });
+  bd.addEventListener("click", function(){ openDrawer(false); });
+
+  if(!cb) return;
+  cb.addEventListener("click", function(){
+    var card = document.querySelector(".cart-card");
+    if(card) card.scrollIntoView({behavior:"smooth", block:"start"});
+  });
+  var cnt = cb.querySelector(".cb-count"), tot = cb.querySelector(".cb-total");
+  setInterval(function(){
+    var pos = document.getElementById("view-pos");
+    var onPos = pos && !pos.classList.contains("hidden");
+    var n = (S && S.cart) ? S.cart.length : 0;
+    if(!onPos || !n){ cb.classList.add("hidden"); return; }
+    cb.classList.remove("hidden");
+    cnt.textContent = n;
+    var g = document.getElementById("tGrand");
+    tot.textContent = g ? g.textContent : "";
+  }, 400);
+})();
+
+/* تعليم الجداول العريضة على الهاتف عشان يظهر تنبيه السحب */
+(function(){
+  function mark(){
+    var mobile = window.matchMedia("(max-width:760px)").matches;
+    var wraps = document.querySelectorAll(".table-wrap");
+    for(var i=0;i<wraps.length;i++){
+      var w = wraps[i], t = w.querySelector("table");
+      if(!t){ continue; }
+      var wide = t.scrollWidth > w.clientWidth + 4;
+      if(mobile && wide) w.setAttribute("data-scrollable","1"); else w.removeAttribute("data-scrollable");
+    }
+  }
+  window.addEventListener("resize", function(){ setTimeout(mark,150); });
+  setInterval(mark, 1200);
+})();
