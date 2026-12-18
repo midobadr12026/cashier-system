@@ -142,10 +142,32 @@ export { boot };
   setInterval(syncNav, 400);
   syncNav();
 
+  /* فتح/قفل القائمة الجانبية، وبنحط خطوة في الهيستوري عشان زرار الرجوع
+     في الموبايل يقفل القائمة بدل ما يخرج من الصفحة. */
+  var _drawerHist = false;
   function openDrawer(on){
+    var wasOpen = side.classList.contains("open");
     side.classList.toggle("open", on);
     bd.classList.toggle("hidden", !on);
+    document.body.classList.toggle("drawer-open", on);
+    if(on && !wasOpen && isPhone() && !_drawerHist){
+      try{ history.pushState({ posDrawer: 1 }, ""); _drawerHist = true; }catch(e){}
+    }
+    if(!on && wasOpen && _drawerHist){
+      _drawerHist = false;
+      try{ history.back(); }catch(e){}
+    }
   }
+  window.addEventListener("popstate", function(){
+    if(side.classList.contains("open")){ _drawerHist = false; openDrawer(false); }
+  });
+  if(window.POS) window.POS.closeDrawer = function(){ openDrawer(false); };
+  /* أي ضغطة على أي زرار جوه القائمة (تاب، خروج، تبديل مستخدم) تقفل القائمة */
+  document.addEventListener("click", function(e){
+    var t = e.target;
+    if(!t || !t.closest) return;
+    if(t.closest(".sidebar .nav-btn")){ setTimeout(function(){ openDrawer(false); }, 0); }
+  }, true);
   function setActive(v){
     var bs = bar.querySelectorAll(".mb-btn");
     for(var i=0;i<bs.length;i++) bs[i].classList.toggle("active", bs[i].getAttribute("data-target")===v);

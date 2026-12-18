@@ -336,6 +336,7 @@ code.sql{display:block;background:#0d1512;color:#c9e8d8;border-radius:12px;paddi
     overflow-y:auto;display:flex;flex-direction:column;box-shadow:-8px 0 30px rgba(0,0,0,.35)
   }
   .sidebar.open{transform:translateX(0)}
+  body.drawer-open{overflow:hidden}
   .drawer-backdrop{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:110}
   .sidebar nav{display:flex;flex-direction:column;flex-wrap:nowrap;max-height:none;overflow:visible;gap:6px}
   .sidebar .nav-btn{width:100%;min-height:48px;justify-content:flex-start;font-size:14px}
