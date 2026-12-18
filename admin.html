@@ -859,8 +859,8 @@ create policy "auth manage settings" on settings for all to authenticated using 
       "use strict";
 
       /* ===== Supabase (connected) + Auth gate ===== */
-      var SB_URL = "https://usvjempuolhcfqokssby.supabase.co";
-      var SB_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVzdmplbXB1b2xoY2Zxb2tzc2J5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1MDAyOTIsImV4cCI6MjExMjA3NjI5Mn0.Qmhjcq_ePOehHr3XWpSpPDEqeESnb0MARSaCPv_R4aQ";
+      var SB_URL = "https://javdpzrooqbubpxcsvas.supabase.co";
+      var SB_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImphdmRwenJvb3FidWJweGNzdmFzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2MjA2NDcsImV4cCI6MjExMzE5NjY0N30.i_KiUAn6W0KsWo2zPvelKk49cHEZWeDXNNvFKT4Twaw";
       /* "تذكرني": متعلمة = الجلسة تتحفظ في localStorage وتبقى بعد قفل المتصفح.
          مش متعلمة = الجلسة في sessionStorage بس وتنتهي بقفل التبويب/المتصفح. */
       function getRememberPref(){ try { return localStorage.getItem("admin_remember_me") !== "0"; } catch (e) { return true; } }

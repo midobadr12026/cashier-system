@@ -2,11 +2,11 @@
 /* ------------------------- الحالة ------------------------- */
 
 // رقم إصدار الكاشير — بيتغيّر مع كل نشرة، ولازم يطابق BUILD في sw.js
-var APP_VERSION = "2026-12-09.105";
+var APP_VERSION = "2026-12-18.1";
 
 var DEFAULT_CFG = {
-  sb_url: "https://usvjempuolhcfqokssby.supabase.co",
-  sb_key: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVzdmplbXB1b2xoY2Zxb2tzc2J5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1MDAyOTIsImV4cCI6MjExMjA3NjI5Mn0.Qmhjcq_ePOehHr3XWpSpPDEqeESnb0MARSaCPv_R4aQ"
+  sb_url: "https://javdpzrooqbubpxcsvas.supabase.co",
+  sb_key: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImphdmRwenJvb3FidWJweGNzdmFzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2MjA2NDcsImV4cCI6MjExMzE5NjY0N30.i_KiUAn6W0KsWo2zPvelKk49cHEZWeDXNNvFKT4Twaw"
 };
 
 
