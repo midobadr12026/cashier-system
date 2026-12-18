@@ -1,6 +1,6 @@
 /* عامل الخدمة (service worker) — بيخلي الكاشير يفتح ويشتغل من غير نت بعد أول زيارة.
    أي تعديل في الملفات لازم معاه رفع رقم BUILD تحت عشان المتصفح ينزّل نسخة جديدة. */
-var BUILD = "2026-12-19.40";
+var BUILD = "2026-12-19.41";
 var CACHE = "pos-" + BUILD;
 var SCOPE = self.registration.scope;
 
@@ -87,17 +87,21 @@ self.addEventListener("fetch", function(e){
     return;
   }
 
-  // الملفات: من الكاش فوراً + تحديث في الخلفية
+  // الملفات: الشبكة الأول (عشان أي تعديل يظهر من أول تحديث للصفحة)،
+  // ولو النت بطيء أكتر من ٣٫٥ ثانية أو مقطوع بنرجع للكاش.
+  var cached = caches.match(req, { ignoreSearch: true });
+  var net = fetch(req).then(function(res){
+    if(res && res.status === 200){
+      var copy = res.clone();
+      caches.open(CACHE).then(function(c){ c.put(req, copy); });
+    }
+    return res;
+  }).catch(function(){ return null; });
+  var slow = new Promise(function(resolve){ setTimeout(function(){ resolve(null); }, 3500); });
   e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then(function(hit){
-      var net = fetch(req).then(function(res){
-        if(res && res.status === 200){
-          var copy = res.clone();
-          caches.open(CACHE).then(function(c){ c.put(req, copy); });
-        }
-        return res;
-      }).catch(function(){ return hit; });
-      return hit || net;
+    Promise.race([net, slow]).then(function(res){
+      if(res) return res;
+      return cached.then(function(hit){ return hit || net; });
     })
   );
 });
