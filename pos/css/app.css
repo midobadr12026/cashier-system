@@ -1046,3 +1046,31 @@ html,body{overflow-x:clip;max-width:100%}
   .app{flex-direction:row}
   .sidebar nav{max-height:none;overflow:visible;flex-wrap:nowrap}
 }
+
+/* شاشة حظر الماكينة: مفتوحة في مكان تاني / مفيش ماكينة متاحة */
+.machine-blocked{position:fixed;inset:0;z-index:200;background:rgba(6,40,46,.72);display:flex;align-items:center;justify-content:center;padding:18px}
+.machine-blocked-card{background:var(--card,#fff);color:var(--text,#123);border-radius:20px;max-width:480px;width:100%;padding:28px 24px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.machine-blocked-icon{font-size:44px;line-height:1}
+.machine-blocked-card h2{margin:12px 0 8px}
+.machine-blocked-actions{margin:18px 0 6px}
+.machine-blocked-actions .btn-primary{min-height:52px;padding:0 28px;font-size:17px}
+.machine-blocked-others{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.machine-blocked-others .btn-ghost{min-height:48px}
+
+/* ---- سايدبار أعرض + إخفاء/إظهار بالهامبرجر (طلب المالك) ---- */
+@media (min-width:761px){
+  .sidebar{width:120px;padding:16px 10px}
+  .sidebar .brand{flex-direction:column;gap:6px;justify-content:center;text-align:center;padding:2px 0 12px}
+  .sidebar .brand .brand-txt{display:flex;align-items:center;text-align:center}
+  .sidebar .brand b{font-size:13px;white-space:normal;line-height:1.4}
+  .sidebar .brand .brand-txt > span{font-size:10.5px;white-space:normal}
+  .sidebar .build-stamp{font-size:10px;white-space:normal}
+  .sidebar #mainNav .nav-btn{font-size:13px;line-height:1.45;padding:10px 4px;gap:5px;min-height:62px;border-radius:16px;overflow-wrap:normal}
+  .sidebar #mainNav .nav-btn svg{width:24px;height:24px}
+  .sidebar .foot .nav-btn{font-size:12.5px;line-height:1.4;padding:9px 4px;gap:5px;min-height:56px;max-height:none;border-radius:16px}
+  .sidebar .foot .nav-btn svg{width:22px;height:22px}
+  body.nav-hidden .sidebar{display:none!important}
+  body.nav-hidden .app{display:flex}
+  body.nav-hidden .main{flex:1 1 auto;min-width:0;width:100%}
+}
+.nav-toggle:focus-visible{outline:3px solid var(--focus-ring,rgba(14,124,134,.4));outline-offset:2px}

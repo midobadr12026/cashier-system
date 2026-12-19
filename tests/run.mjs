@@ -470,6 +470,12 @@ async function runSuite(root) {
         "cart clears only after the sale transaction succeeds");
     });
   }
+  await test(L + "restoreCarts cannot overwrite items added while restoring", () => {
+    const src = fs.readFileSync(js("views", "cart.js"), "utf8");
+    assert.ok(src.includes("!hasLinesNow && !hadLinesBefore"), "saved carts do not replace live items");
+    assert.ok(src.includes("prods.length && c<S.carts.length"), "prune skipped until products loaded");
+    assert.ok(src.includes("cartsRestoredFor === S.store.id"), "restore reruns per store/branch");
+  });
 }
 
 for (const root of roots) await runSuite(root);

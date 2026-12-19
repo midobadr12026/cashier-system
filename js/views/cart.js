@@ -1,4 +1,4 @@
-import { auditRecord, claimRegister, deviceId, ensureInvoiceBlock, instanceId, flushOutbox, isCloud, loadCustomers, loadProducts, outboxPut, refreshPending, sbRpc, snapshotNow } from "../api.js";
+import { auditRecord, claimRegister, showMachineBlocked, deviceId, ensureInvoiceBlock, instanceId, flushOutbox, isCloud, loadCustomers, loadProducts, outboxPut, refreshPending, sbRpc, snapshotNow } from "../api.js";
 import { requireManager } from "../auth.js";
 import { S } from "../config.js";
 import * as PM from "../paymethods.js";
@@ -203,14 +203,18 @@ function finishActiveCart(){
   resetPanelToggles();
 }
 
-var cartsRestored = false;
+var cartsRestoredFor = null;
 async function restoreCarts(){
-  if(cartsRestored) return;
   if(!S.store || !S.user) return;
-  cartsRestored = true;
+  if(cartsRestoredFor === S.store.id) return;
+  cartsRestoredFor = S.store.id;
+  var storeAtStart = S.store.id;
+  var hadLinesBefore = (S.carts||[]).some(function(c){ return (c.lines||[]).length; });
   try{
     var saved = await metaGet(cartsKey(), null);
-    if(saved && saved.carts && saved.carts.length){
+    if(S.store && S.store.id !== storeAtStart) return; /* المحل اتغير أثناء الاسترجاع */
+    var hasLinesNow = (S.carts||[]).some(function(c){ return (c.lines||[]).length; });
+    if(saved && saved.carts && saved.carts.length && !hasLinesNow && !hadLinesBefore){
       S.carts = saved.carts.map(function(c){
         return { id: c.id || uid(),
           lines: (c.lines||[]).map(function(l){ return { pid:l.pid, name:l.name, unit:l.unit, factor:l.factor, unit_price:l.unit_price, milli:l.milli }; }),
@@ -228,7 +232,7 @@ async function restoreCarts(){
     var known = {};
     for(var i=0;i<prods.length;i++){ if(prods[i] && prods[i].id && prods[i].store_id===S.store.id) known[prods[i].id] = true; }
     var dropped = 0;
-    for(var c=0;c<S.carts.length;c++){
+    for(var c=0;prods.length && c<S.carts.length;c++){
       var lines = S.carts[c].lines || [];
       var keep = lines.filter(function(l){ return l && known[l.pid]; });
       dropped += lines.length - keep.length;
@@ -249,8 +253,8 @@ async function restoreCarts(){
   var t = setInterval(function(){
     n++;
     var app = $("app");
-    if(S.store && S.user && app && !app.classList.contains("hidden")){ clearInterval(t); restoreCarts(); }
-    else if(n>240) clearInterval(t);
+    if(S.store && S.user && app && !app.classList.contains("hidden")) restoreCarts();
+    else if(n>2400) clearInterval(t);
   }, 500);
 })();
 
@@ -641,7 +645,7 @@ function salePayload(sale, lines){
 
 async function commitSale(tot, plan, sid){
   var cl = await claimRegister();
-  if(cl && cl.error){ toast(cl.error); return; }
+  if(cl && cl.error){ if(/مفتوحة/.test(cl.error)) showMachineBlocked(cl.error); else toast(cl.error); return; }
   if(isCloud()){
     var blk = await ensureInvoiceBlock(false);
     if(!blk){ toast("الماكينة لسه ما خدتش أرقام فواتير من السيرفر — وصّل النت مرة واحدة عشان تاخد أرقام."); return; }

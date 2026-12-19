@@ -215,14 +215,69 @@ async function claimRegister(){
   }
 }
 
-/* ماكينة الجهاز: كل جهاز بياخد ماكينة برقمها واسمها من السيرفر */
+/* ماكينة الجهاز: الجهاز بيشتغل على ماكينة مُعدّة في الإعدادات بس —
+   مفيش إنشاء ماكينات تلقائي. لو مفيش ماكينة متاحة بيرجع error واضح. */
 async function deviceRegister(){
   try{
     if(!isCloud() || !S.sbToken || !S.store) return null;
     var r = await sbRpc("pos_device_register", { p_token:S.sbToken, p_device_id:deviceId() });
     if(r && r.number){ S.register = { id:r.id, number:r.number, name:r.name }; return S.register; }
+    if(r && r.error) return { error:r.error, message:r.message || "" };
     return null;
+  }catch(e){
+    if(isNetworkError(e) || /انتهت مهلة/.test(String((e&&e.message)||e))) return null; /* أوفلاين: نكمل بالماكينة المحفوظة */
+    return { error:"rpc", message:String((e&&e.message)||e) };
+  }
+}
+
+async function machinesList(){
+  try{
+    var r = await sbRpc("pos_machines_list", { p_token:S.sbToken, p_device_id:deviceId() });
+    return (r && r.machines) || [];
   }catch(e){ return null; }
+}
+
+async function chooseMachine(number){
+  var r = await sbRpc("pos_device_choose", { p_token:S.sbToken, p_device_id:deviceId(), p_number:Number(number) });
+  if(r && r.number){ S.register = { id:r.id, number:r.number, name:r.name }; if(S.store) S.store.register_id = String(r.number); }
+  return r;
+}
+
+/* شاشة حظر واضحة: الماكينة مفتوحة في مكان تاني أو مفيش ماكينة متاحة.
+   إعادة محاولة + اختيار ماكينة تانية مُعدّة لو موجودة. */
+async function showMachineBlocked(message){
+  var old = document.getElementById("machineBlocked"); if(old) old.remove();
+  var machines = await machinesList();
+  var cur = String((S.store && S.store.register_id) || "");
+  var others = (machines || []).filter(function(m){ return m.active && String(m.number) !== cur; });
+  var ov = document.createElement("div");
+  ov.id = "machineBlocked"; ov.className = "machine-blocked"; ov.setAttribute("role","alertdialog");
+  ov.innerHTML = '<div class="machine-blocked-card">'
+    + '<div class="machine-blocked-icon">🖥️</div>'
+    + '<h2>الماكينة دي مش متاحة هنا</h2>'
+    + '<p>' + esc(message || "الماكينة مفتوحة في مكان تاني، فمش هينفع تفتحها هنا دلوقتي.") + '</p>'
+    + '<p class="mini">اقفل الماكينة من المكان التاني وبعدين دوس إعادة محاولة، أو اختار ماكينة تانية من اللي تحت لو موجودة.</p>'
+    + '<div class="machine-blocked-actions"><button class="btn-primary" id="mbRetry">إعادة محاولة</button></div>'
+    + (others.length ? '<div class="machine-blocked-others"><p class="mini">أو اشتغل على ماكينة تانية:</p>'
+        + others.map(function(m){ return '<button class="btn-ghost mbChoose" data-num="'+esc(m.number)+'">ماكينة '+fmtN(m.number)+' — '+esc(m.name||"")+(m.open_live?' (مفتوحة دلوقتي)':'')+'</button>'; }).join("") + '</div>' : '')
+    + '</div>';
+  document.body.appendChild(ov);
+  async function tryOpen(){
+    var r = await deviceRegister();
+    if(r && r.error){ showMachineBlocked(r.message || message); return; }
+    if(r && S.store) S.store.register_id = String(r.number);
+    var cl = await claimRegister();
+    if(cl && cl.error){ showMachineBlocked(cl.error); return; }
+    ov.remove(); toast("الماكينة اتفتحت هنا خلاص"); renderAll();
+  }
+  ov.querySelector("#mbRetry").addEventListener("click", tryOpen);
+  ov.querySelectorAll(".mbChoose").forEach(function(b){
+    b.addEventListener("click", async function(){
+      b.disabled = true;
+      try{ await chooseMachine(b.getAttribute("data-num")); await tryOpen(); }
+      catch(e){ b.disabled = false; showMachineBlocked(String((e&&e.message)||e)); }
+    });
+  });
 }
 
 /* مسح أي صف محلي مش تابع للمحل الحالي — بيانات محل تاني ما تفضلش معروضة أو قابلة للاختيار */
@@ -932,4 +987,4 @@ async function deviceBackupDaily(){
   }catch(e){ console.error("[api:deviceBackupDaily]", e); }
 }
 
-export { isNetworkError, sbConfigured, withTimeout, setApprovalPrompt, sbRpc, auditRecord, outboxPut, pendingCount, refreshPending, syncing, flushOutbox, restoreToken, isCloud, loadProducts, loadCustomers, loadPromos, loadPerms, loadShift, renderSyncPanel, loadBranches, switchBranch, deviceId, instanceId, deviceRegister, scopeLocalStore, claimRegister, ensureInvoiceBlock, blockLeft, snapshotNow, lastSnapshot, wipedCheck, exportDayCsv, exportFullJson, serverBackups, serverBackupGet, serverBackupRestore, deviceSnapshotTake, deviceSnapshots, deviceSnapshotGet, deviceBackupDaily };
+export { isNetworkError, sbConfigured, withTimeout, setApprovalPrompt, sbRpc, auditRecord, outboxPut, pendingCount, refreshPending, syncing, flushOutbox, restoreToken, isCloud, loadProducts, loadCustomers, loadPromos, loadPerms, loadShift, renderSyncPanel, loadBranches, switchBranch, deviceId, instanceId, deviceRegister, machinesList, chooseMachine, showMachineBlocked, scopeLocalStore, claimRegister, ensureInvoiceBlock, blockLeft, snapshotNow, lastSnapshot, wipedCheck, exportDayCsv, exportFullJson, serverBackups, serverBackupGet, serverBackupRestore, deviceSnapshotTake, deviceSnapshots, deviceSnapshotGet, deviceBackupDaily };

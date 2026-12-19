@@ -1,4 +1,4 @@
-import { auditRecord, deviceSnapshotGet, deviceSnapshotTake, deviceSnapshots, exportDayCsv, exportFullJson, flushOutbox, isCloud, lastSnapshot, loadCustomers, loadProducts, outboxPut, refreshPending, sbRpc, serverBackupGet, serverBackupRestore, serverBackups, snapshotNow } from "../api.js";
+import { auditRecord, deviceId, deviceSnapshotGet, deviceSnapshotTake, deviceSnapshots, exportDayCsv, exportFullJson, flushOutbox, isCloud, lastSnapshot, loadCustomers, loadProducts, outboxPut, refreshPending, sbRpc, serverBackupGet, serverBackupRestore, serverBackups, snapshotNow } from "../api.js";
 import { requireManager } from "../auth.js";
 import { APP_VERSION, S } from "../config.js";
 import { dbAll, dbGet, dbPut, idbTx, metaSet } from "../db.js";
@@ -161,36 +161,71 @@ async function renderRegistersPanel(){
   card.id = "regPanel";
   card.style.marginBottom = "16px";
   card.innerHTML = '<h3 style="margin-top:0">الماكينات</h3>'
-    + '<p class="hint-line">كل جهاز بيسجّل دخول بياخد ماكينة برقمها، ورقم الفواتير لكل ماكينة في نطاقها (ماكينة 1 من ١٠٠١، ماكينة 2 من ٢٠٠١). الاسم بيظهر في تقرير Z وعلى الإيصال — سمّيها بالاسم اللي بتعرف بيه الكاشير.</p>'
-    + '<div id="regList" class="mini">—</div>';
+    + '<p class="hint-line">الماكينة هي كرسي الكاشير: بنبدأ بماكينة واحدة، ولو احتجت كاشير تاني ضيف ماكينة جديدة باسمها من هنا. الجهاز الجديد بيختار ماكينة موجودة، ومفيش ماكينات بتتعمل لوحدها. رقم الفواتير لكل ماكينة في نطاقها (ماكينة 1 من ١٠٠١، ماكينة 2 من ٢٠٠١)، والاسم بيظهر في تقرير Z وعلى الإيصال.</p>'
+    + '<div id="regList" class="mini">—</div>'
+    + '<div class="toolbar" style="margin-top:10px"><input type="text" id="regNewName" placeholder="اسم الماكينة الجديدة (مثال: كاشير الباب)" maxlength="40" style="flex:1" /><button class="btn-primary btn-sm" id="regAdd">+ إضافة ماكينة</button></div>';
   host.appendChild(card);
   var el = $("regList");
   if(!el) return;
   if(!isCloud()){ el.textContent = "الماكينات بتتسجل في وضع Supabase بس."; return; }
   var r;
-  try{ r = await sbRpc("pos_registers_list", { p_token:S.sbToken }); }
-  catch(e){ el.textContent = "مش قادر أجيب الماكينات: " + String((e&&e.message)||e); return; }
-  var rows = (r && r.registers) || [];
-  if(!rows.length){ el.textContent = "مفيش ماكينات مسجلة لسه — أول جهاز بيسجّل دخول بيتعمل له ماكينة."; return; }
-  el.innerHTML = rows.map(function(x){
-    return '<div class="toolbar" style="margin:6px 0" data-reg="'+esc(x.id)+'">'
+  try{ r = await sbRpc("pos_machines_list", { p_token:S.sbToken, p_device_id:deviceId() }); }
+  catch(e){ el.textContent = "مش قادر أجيب الماكينات — لو لسة ما طبّقتش تحديث قاعدة البيانات بتاع الماكينات، طبّقه الأول. (" + String((e&&e.message)||e) + ")"; return; }
+  var rows = (r && r.machines) || [];
+  if(!rows.length){ el.textContent = "مفيش ماكينات لسه — ضيف أول ماكينة من تحت."; }
+  else el.innerHTML = rows.map(function(x){
+    var status = !x.active ? '<span class="mini" style="color:var(--red)">متوقفة</span>'
+      : x.open_live ? '<span class="mini" style="color:var(--amber,#b7791f)">مفتوحة دلوقتي'+(x.is_mine?' (الجهاز ده)':'')+'</span>'
+      : '<span class="mini">شغالة</span>';
+    return '<div class="toolbar" style="margin:6px 0;flex-wrap:wrap" data-reg="'+esc(x.id)+'">'
       + '<b style="min-width:90px">ماكينة '+fmtN(x.number)+'</b>'
-      + '<input type="text" class="regName" value="'+esc(x.name||"")+'" maxlength="40" style="flex:1" />'
+      + '<input type="text" class="regName" value="'+esc(x.name||"")+'" maxlength="40" style="flex:1;min-width:140px" />'
+      + status
       + '<button class="btn-ghost btn-sm regSave">حفظ الاسم</button>'
+      + (x.active
+          ? '<button class="btn-ghost btn-sm regRemove">إزالة</button>'
+          : '<button class="btn-ghost btn-sm regActivate">تشغيل تاني</button>')
       + '</div>';
   }).join("");
+  var addBtn = $("regAdd");
+  if(addBtn) addBtn.addEventListener("click", async function(){
+    var nm = $("regNewName").value.trim();
+    if(!nm){ toast("اكتب اسم الماكينة الجديدة"); return; }
+    addBtn.disabled = true;
+    try{ await sbRpc("pos_machine_add", { p_token:S.sbToken, p_name:nm }); toast("اتضافت الماكينة"); await renderRegistersPanel(); }
+    catch(e){ toast("مش قادر أضيف: " + String((e&&e.message)||e)); }
+    addBtn.disabled = false;
+  });
   el.querySelectorAll(".regSave").forEach(function(b){
     b.addEventListener("click", async function(){
-      var wrap = b.closest("[data-reg]");
-      if(!wrap) return;
+      var wrap = b.closest("[data-reg]"); if(!wrap) return;
       var nm = wrap.querySelector(".regName").value.trim();
       if(!nm){ toast("اكتب اسم الماكينة"); return; }
       b.disabled = true;
+      try{ await sbRpc("pos_register_rename", { p_token:S.sbToken, p_register_id:wrap.getAttribute("data-reg"), p_name:nm }); toast("اتحفظ اسم الماكينة"); await renderRegistersPanel(); }
+      catch(e){ toast("مش قادر أحفظ: " + String((e&&e.message)||e)); }
+      b.disabled = false;
+    });
+  });
+  el.querySelectorAll(".regRemove").forEach(function(b){
+    b.addEventListener("click", async function(){
+      var wrap = b.closest("[data-reg]"); if(!wrap) return;
+      if(!confirm("تشيل الماكينة دي؟ لو ليها فواتير قديمة هتتوقف بس ومش هتتمسح، عشان التقارير والإيصالات القديمة تفضل سليمة.")) return;
+      b.disabled = true;
       try{
-        await sbRpc("pos_register_rename", { p_token:S.sbToken, p_register_id:wrap.getAttribute("data-reg"), p_name:nm });
-        toast("اتحفظ اسم الماكينة");
+        var res = await sbRpc("pos_machine_remove", { p_token:S.sbToken, p_register_id:wrap.getAttribute("data-reg") });
+        toast(res && res.mode === "disabled" ? "الماكينة اتوقفت (ليها تاريخ فواتير فما اتمسحتش)" : "الماكينة اتشالت");
         await renderRegistersPanel();
-      }catch(e){ toast("مش قادر أحفظ: " + String((e&&e.message)||e)); }
+      }catch(e){ toast("مش قادر أشيل: " + String((e&&e.message)||e)); }
+      b.disabled = false;
+    });
+  });
+  el.querySelectorAll(".regActivate").forEach(function(b){
+    b.addEventListener("click", async function(){
+      var wrap = b.closest("[data-reg]"); if(!wrap) return;
+      b.disabled = true;
+      try{ await sbRpc("pos_machine_activate", { p_token:S.sbToken, p_register_id:wrap.getAttribute("data-reg") }); toast("الماكينة اشتغلت تاني"); await renderRegistersPanel(); }
+      catch(e){ toast("مش قادر أشغّل: " + String((e&&e.message)||e)); }
       b.disabled = false;
     });
   });

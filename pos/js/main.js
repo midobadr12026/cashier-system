@@ -258,9 +258,12 @@ import("./paymethods.js").then(function(PM){
       document.body.classList.remove("nav-hidden");
       return;
     }
-    var hidden = localStorage.getItem("pos_nav_hidden") === "1";
+    var hidden = false;
+    try{ hidden = localStorage.getItem("pos_nav_hidden") === "1"; }catch(e){}
     el.style.display = hidden ? "none" : "";
     document.body.classList.toggle("nav-hidden", hidden);
+    var tg = document.getElementById("navToggle");
+    if(tg) tg.setAttribute("aria-expanded", hidden ? "false" : "true");
   }
   apply();
   if(MQ.addEventListener) MQ.addEventListener("change", apply); else if(MQ.addListener) MQ.addListener(apply);
@@ -275,8 +278,9 @@ import("./paymethods.js").then(function(PM){
       if(el){ el.classList.toggle("open"); if(bd) bd.classList.toggle("hidden", !el.classList.contains("open")); }
       return;
     }
-    var hidden = localStorage.getItem("pos_nav_hidden") === "1";
-    localStorage.setItem("pos_nav_hidden", hidden ? "0" : "1");
+    var hidden = false;
+    try{ hidden = localStorage.getItem("pos_nav_hidden") === "1"; }catch(e){}
+    try{ localStorage.setItem("pos_nav_hidden", hidden ? "0" : "1"); }catch(e){}
     apply();
   });
   setInterval(apply, 1500);
