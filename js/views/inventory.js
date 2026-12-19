@@ -1,7 +1,7 @@
 import { auditRecord, flushOutbox, isCloud, loadProducts, outboxPut, refreshPending, sbRpc } from "../api.js";
 import { S } from "../config.js";
 import { dbGet, dbPut, idbTx } from "../db.js";
-import { $, esc, fmtN, fmtP, fmtPnum, parseMoney, parseQty, qtyLabel, toast, uid, unitLabel } from "../util.js";
+import { $, esc, fmtN, fmtP, fmtPnum, normAr, parseMoney, parseQty, qtyLabel, toast, uid, unitLabel } from "../util.js";
 import { prodById, renderCats, renderProducts, addToCart } from "./cashier.js";
 import { printLabels } from "../print.js";
 
@@ -165,7 +165,8 @@ function renderInventory(){
       + alerts.map(function(a){ return '<div class="alert-item '+a.cls+'"><span>'+a.txt+'</span></div>'; }).join("") + '</div>'
     : '<div class="card" style="padding:14px 18px">✅ مفيش تنبيهات — المخزون تمام.</div>';
   var q = ($("invSearch").value||"").trim();
-  var all = S.products.filter(function(p){ return !q || p.name.indexOf(q)>=0 || String(p.barcode).indexOf(q)>=0; });
+  var nq = normAr(q);
+  var all = S.products.filter(function(p){ return !nq || normAr(p.name).indexOf(nq)>=0 || normAr(p.barcode).indexOf(nq)>=0; });
   var shownCount = window.__invShown || INV_PAGE;
   var list = all.length > shownCount ? all.slice(0, shownCount) : all;
   $("invBody").innerHTML = list.map(function(p){
@@ -699,8 +700,9 @@ function wireProdSuggest(){
     el.addEventListener("input", function(){
       var q = (this.value || "").trim();
       if(!q){ closeSug(); return; }
+      var nq = normAr(q);
       var items = (S.products || []).filter(function(p){
-        return String(p.name || "").indexOf(q) >= 0 || String(p.barcode || "").indexOf(q) >= 0;
+        return normAr(p.name || "").indexOf(nq) >= 0 || normAr(p.barcode || "").indexOf(nq) >= 0;
       }).slice(0, 8);
       showSug(this, items, function(p){ openProdModal(p.id); });
     });

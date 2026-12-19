@@ -45,6 +45,21 @@ function dateTimeStr(d){ return dateStr(d)+" — "+timeStr(d); }
 
 function isoDay(d){ var x=new Date(d); return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0"); }
 
+/* تطبيع البحث العربي: البحث يلاقي الصنف رغم اختلاف ة/ه، ي/ى، الهمزات،
+   التشكيل والتطويل، والأرقام العربية (٠١٢٣) والفارسية (۰۱۲۳). */
+function normAr(v){
+  return String(v==null?"":v)
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, "")
+    .replace(/[إأآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .replace(/[٠-٩]/g, function(d){ return "٠١٢٣٤٥٦٧٨٩".indexOf(d); })
+    .replace(/[۰-۹]/g, function(d){ return "۰۱۲۳۴۵۶۷۸۹".indexOf(d); })
+    .toLowerCase().trim();
+}
+
 function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 
 function uid(){
@@ -135,4 +150,4 @@ function focusBarcode(){
   }catch(err){}
 }
 
-export { focusBarcode, $, enc, fmtP, fmtPnum, fmtN, parseMoney, parseQty, qtyLabel, unitLabel, timeStr, dateStr, dateTimeStr, isoDay, esc, uid, toastTimer, toast, b64, unb64, hashSecret, makeHash, verifyHash, genModal };
+export { focusBarcode, $, enc, fmtP, fmtPnum, fmtN, parseMoney, parseQty, qtyLabel, unitLabel, timeStr, dateStr, dateTimeStr, isoDay, esc, normAr, uid, toastTimer, toast, b64, unb64, hashSecret, makeHash, verifyHash, genModal };

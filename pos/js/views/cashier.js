@@ -1,6 +1,6 @@
 import { S } from "../config.js";
 import * as PM from "../paymethods.js";
-import { $, esc, fmtP, qtyLabel, toast } from "../util.js";
+import { $, esc, fmtP, normAr, qtyLabel, toast } from "../util.js";
 import { renderCart, setPayMethod, setSplitMode, updateChange } from "./cart.js";
 
 function renderCats(){
@@ -28,9 +28,10 @@ function renderProducts(){
     $("noProd").classList.add("hidden");
     return;
   }
+  var nq = normAr(q);
   var list = S.products.filter(function(p){
     return (S.cat==="الكل" || p.category===S.cat) &&
-      (!q || p.name.indexOf(q)>=0 || String(p.barcode).indexOf(q)>=0 || String(p.item_code||"").indexOf(q)>=0);
+      (!nq || normAr(p.name).indexOf(nq)>=0 || normAr(p.barcode).indexOf(nq)>=0 || normAr(p.item_code||"").indexOf(nq)>=0);
   });
   $("prodGrid").innerHTML = list.map(function(p){
     var low = (p.stock_milli||0) <= (p.min_milli||0);
@@ -160,5 +161,131 @@ if(splitBtn) splitBtn.addEventListener("click", function(){ setSplitMode(!S.spli
 
 var splitIns = document.querySelectorAll(".split-in");
 for(var si=0;si<splitIns.length;si++) splitIns[si].addEventListener("input", function(){ updateChange(); });
+
+
+/* ===================== سرعة الكاشير: اختصارات + كاميرا ===================== */
+
+/* زرار الكاميرا وسطر الاختصارات بيتحقنوا من هنا عشان ما نعدّلش HTML
+   في كل نسخة، ويفضلوا جنب خانة الباركود على طول. */
+(function(){
+  var wrap = $("barcodeWrap");
+  if(wrap && !$("camScanBtn")){
+    var b = document.createElement("button");
+    b.type = "button"; b.id = "camScanBtn"; b.className = "btn-ghost btn-sm";
+    b.style.cssText = "margin-top:6px;width:100%";
+    b.textContent = "📷 مسح بالكاميرا";
+    b.addEventListener("click", openCamScan);
+    wrap.appendChild(b);
+  }
+  var row = document.querySelector(".search-row");
+  if(row && row.parentNode && !$("shortcutHint")){
+    var h = document.createElement("div");
+    h.id = "shortcutHint"; h.className = "mini";
+    h.style.cssText = "margin-top:8px;color:var(--ink2)";
+    h.textContent = "اختصارات: F2 أو / بحث · F4 باركود · F9 أو Ctrl+Enter إتمام البيع · +/− كمية آخر صنف · Esc مسح البحث";
+    row.parentNode.insertBefore(h, row.nextSibling);
+  }
+})();
+
+var _camStream = null, _camTimer = null;
+function closeCamScan(){
+  if(_camTimer){ clearInterval(_camTimer); _camTimer = null; }
+  if(_camStream){ _camStream.getTracks().forEach(function(t){ t.stop(); }); _camStream = null; }
+  var ov = $("camScanOverlay"); if(ov) ov.remove();
+}
+
+async function openCamScan(){
+  if(!("BarcodeDetector" in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    toast("مسح الباركود بالكاميرا مش مدعوم في المتصفح ده — اكتب الباركود يدوي أو استخدم قارئ الباركود.");
+    return;
+  }
+  closeCamScan();
+  var ov = document.createElement("div");
+  ov.id = "camScanOverlay"; ov.className = "modal-bg";
+  ov.innerHTML = '<div class="modal" style="max-width:520px;text-align:center">'
+    + '<h3 style="margin:0 0 10px">وجّه الكاميرا على الباركود</h3>'
+    + '<video id="camScanVideo" playsinline muted style="width:100%;border-radius:12px;background:#000"></video>'
+    + '<div style="margin-top:12px"><button type="button" class="btn-ghost" id="camScanCancel">إلغاء</button></div></div>';
+  document.body.appendChild(ov);
+  $("camScanCancel").addEventListener("click", closeCamScan);
+  ov.addEventListener("click", function(e){ if(e.target === ov) closeCamScan(); });
+  try{
+    _camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+  }catch(e){
+    closeCamScan();
+    toast("مش قادر أفتح الكاميرا — اتأكد من إذن الكاميرا للموقع.");
+    return;
+  }
+  var video = $("camScanVideo");
+  if(!video){ closeCamScan(); return; }
+  video.srcObject = _camStream;
+  try{ await video.play(); }catch(e){}
+  var detector;
+  try{ detector = new BarcodeDetector(); }
+  catch(e){ closeCamScan(); toast("مسح الباركود بالكاميرا مش مدعوم في المتصفح ده — اكتب الباركود يدوي."); return; }
+  _camTimer = setInterval(async function(){
+    if(!_camStream || !video || video.readyState < 2) return;
+    try{
+      var codes = await detector.detect(video);
+      if(codes && codes.length && codes[0].rawValue){
+        var code = String(codes[0].rawValue).trim();
+        closeCamScan();
+        var inp = $("barcodeInput");
+        inp.value = code; inp.focus();
+        inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      }
+    }catch(e){ /* إطار مش واضح: بنكمّل المحاولة */ }
+  }, 250);
+}
+
+function posVisible(){
+  var v = $("view-pos"), app = $("app");
+  return v && !v.classList.contains("hidden") && app && !app.classList.contains("hidden");
+}
+
+function adjustLastQty(delta){
+  if(!S.cart.length){ toast("السلة فاضية."); return; }
+  var l = S.cart[S.cart.length - 1];
+  if(delta > 0){
+    var p = prodById(l.pid);
+    if(p && ((l.milli + 1000) * (l.factor || 1)) > (p.stock_milli || 0)){ toast("وصلت لآخر كمية متاحة."); return; }
+    l.milli += 1000;
+  }else{
+    l.milli -= 1000;
+    if(l.milli <= 0) S.cart.splice(S.cart.length - 1, 1);
+  }
+  renderCart();
+}
+
+document.addEventListener("keydown", function(e){
+  if(!posVisible()) return;
+  var t = e.target;
+  var typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+  var modalOpen = !!document.querySelector(".modal-bg:not(.hidden)");
+  if(e.key === "F2" || (!typing && e.key === "/")){
+    e.preventDefault(); var si = $("searchInput"); si.focus(); si.select(); return;
+  }
+  if(e.key === "F4"){
+    e.preventDefault(); var bi = $("barcodeInput"); bi.focus(); bi.select(); return;
+  }
+  if(e.key === "Escape"){
+    if($("camScanOverlay")){ closeCamScan(); return; }
+    if(modalOpen) return; /* النوافذ بتتقفل بطريقتها المعتادة */
+    if($("searchInput").value || $("barcodeInput").value){
+      $("searchInput").value = ""; $("barcodeInput").value = "";
+      renderProducts(); $("barcodeInput").focus();
+    }
+    return;
+  }
+  if(modalOpen) return;
+  if(e.key === "F8" || e.key === "F9" || (e.ctrlKey && e.key === "Enter")){
+    e.preventDefault();
+    var cb = $("checkoutBtn"); if(cb) cb.click();
+    return;
+  }
+  if(typing) return;
+  if(e.key === "+" || e.key === "="){ e.preventDefault(); adjustLastQty(1); return; }
+  if(e.key === "-" || e.key === "_"){ e.preventDefault(); adjustLastQty(-1); return; }
+});
 
 export { renderCats, renderProducts, prodById, addToCart, payBtns, renderPayButtons };
