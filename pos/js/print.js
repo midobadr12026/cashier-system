@@ -374,7 +374,7 @@ function openGuide(){
 var panelBuilt = false;
 
 async function renderPrintPanel(){
-  var host = $("view-settings");
+  var host = $("setSec-store") || $("view-settings");
   if(!host) return;
   var c = await loadPrintCfg();
   var old = $("printPanel");

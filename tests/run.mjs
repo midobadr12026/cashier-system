@@ -543,6 +543,23 @@ async function runSuite(root) {
     S2.carts = [{ id: "other", lines: [] }]; S2.activeCartId = "other"; /* late restore/tab swap */
     assert.equal(cartLines.length, 1, "snapshot survives later cart swaps");
   });
+  await test(L + "settings sections: nav, pay methods, backup+mode grouped", () => {
+    const src = fs.readFileSync(js("views", "settings.js"), "utf8");
+    for (const sec of ["store", "pay", "machines", "backup", "security"])
+      assert.ok(src.includes('id:"' + sec + '"'), "section " + sec + " declared");
+    assert.ok(src.includes("ensureSettingsLayout();"), "layout built on render");
+    assert.ok(src.includes('moveCard("modeHint", "backup")'), "وضع التشغيل inside النسخة الاحتياطية");
+    assert.ok(src.includes('moveCard("backupBtn", "backup")'), "local backup download + SQL code inside النسخة الاحتياطية");
+    assert.ok(src.includes('settingsHost("backup")'), "server/device backup panel in backup section");
+    assert.ok(src.includes('settingsHost("machines")'), "machines + scale panels grouped");
+    assert.equal((src.match(/settingsHost\("pay"\)/g) || []).length, 2, "customer + supplier pay panels in طرق الدفع");
+    assert.ok(src.includes("طرق دفع للعملاء") && src.includes("طرق دفع للموردين"), "both pay kinds labelled");
+    assert.ok(src.includes('id="pmAdd"') && src.includes('id="spmAdd"'), "add buttons kept for both kinds");
+    assert.ok(src.includes("pos_settings_section"), "last section remembered per device");
+    const printSrc = fs.readFileSync(js("print.js"), "utf8");
+    assert.ok(printSrc.includes('$("setSec-store")'), "print panel in المحل والفاتورة");
+  });
+
 }
 
 for (const root of roots) await runSuite(root);

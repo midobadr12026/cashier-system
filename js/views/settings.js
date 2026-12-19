@@ -14,6 +14,72 @@ import { renderShiftChip } from "./shift.js";
 
 
 
+/* ------------------- أقسام الإعدادات -------------------
+   الشاشة متقسمة أقسام بتنقّل فوق، وكل قسم باين لوحده عشان ما يبقاش
+   نزول طويل. الكروت الثابتة في index.html بتتنقل لقسمها أول مرة،
+   واللوحات اللي بتترسم بالجافاسكربت بتتحط في قسمها بـ settingsHost. */
+var SETTINGS_SECTIONS = [
+  { id:"store",    label:"المحل والفاتورة" },
+  { id:"pay",      label:"طرق الدفع" },
+  { id:"machines", label:"الماكينات والميزان" },
+  { id:"backup",   label:"النسخة الاحتياطية" },
+  { id:"security", label:"أرقام سرية" }
+];
+var _settingsSection = null;
+function settingsHost(id){
+  return $("setSec-" + id) || $("view-settings");
+}
+function showSettingsSection(id){
+  if(!SETTINGS_SECTIONS.some(function(s){ return s.id === id; })) id = "store";
+  _settingsSection = id;
+  try{ localStorage.setItem("pos_settings_section", id); }catch(e){}
+  SETTINGS_SECTIONS.forEach(function(s){
+    var sec = $("setSec-" + s.id);
+    if(sec) sec.classList.toggle("hidden", s.id !== id);
+  });
+  document.querySelectorAll(".settings-nav-btn").forEach(function(b){
+    var on = b.getAttribute("data-setsec") === id;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
+function ensureSettingsLayout(){
+  var host = $("view-settings");
+  if(!host || $("settingsNav")) return;
+  var nav = document.createElement("div");
+  nav.id = "settingsNav";
+  nav.className = "settings-nav";
+  nav.setAttribute("role", "group");
+  nav.setAttribute("aria-label", "أقسام الإعدادات");
+  nav.innerHTML = SETTINGS_SECTIONS.map(function(s){
+    return '<button type="button" class="settings-nav-btn" data-setsec="'+s.id+'" aria-pressed="false">'+s.label+'</button>';
+  }).join("");
+  host.insertBefore(nav, host.firstChild);
+  SETTINGS_SECTIONS.forEach(function(s){
+    var sec = document.createElement("div");
+    sec.id = "setSec-" + s.id;
+    sec.className = "settings-section";
+    host.appendChild(sec);
+  });
+  /* الكروت الثابتة: بتتعرف بالعنصر اللي جواها وتتنقل لقسمها */
+  function moveCard(elId, secId){
+    var el = $(elId);
+    if(!el) return;
+    var card = el.closest(".card") || el;
+    settingsHost(secId).appendChild(card);
+  }
+  moveCard("stName", "store");       /* بيانات المحل والفاتورة */
+  moveCard("pinUserId", "security"); /* أرقام سرية */
+  moveCard("modeHint", "backup");    /* وضع التشغيل مع النسخة الاحتياطية */
+  moveCard("backupBtn", "backup");   /* تنزيل نسخة + كود المشروع */
+  nav.querySelectorAll(".settings-nav-btn").forEach(function(b){
+    b.addEventListener("click", function(){ showSettingsSection(b.getAttribute("data-setsec")); });
+  });
+  var saved = null;
+  try{ saved = localStorage.getItem("pos_settings_section"); }catch(e){}
+  showSettingsSection(_settingsSection || saved || "store");
+}
+
 /* ------------------- لوحة النسخ الاحتياطية ------------------- */
 
 function _bkSize(n){
@@ -34,7 +100,7 @@ function _bkDownload(name, text, mime){
 }
 
 async function renderBackupPanel(){
-  var host = $("view-settings");
+  var host = settingsHost("backup");
   if(!host) return;
   var old = $("backupPanel");
   if(old) old.remove();
@@ -152,7 +218,7 @@ async function renderBackupPanel(){
 /* ------------------- لوحة الماكينات ------------------- */
 
 async function renderRegistersPanel(){
-  var host = $("view-settings");
+  var host = settingsHost("machines");
   if(!host) return;
   var old = $("regPanel");
   if(old) old.remove();
@@ -236,7 +302,7 @@ async function renderRegistersPanel(){
 /* إعدادات ملصق الميزان بتتحفظ على الجهاز ده مع cfg (زي رابط Supabase)،
    لأن كل ميزان بيطبع بصيغته. الكاشير بيقراها من S.cfg على طول. */
 function renderScalePanel(){
-  var host = $("view-settings");
+  var host = settingsHost("machines");
   if(!host) return;
   var old = $("scalePanel");
   if(old) old.remove();
@@ -313,6 +379,7 @@ function renderScalePanel(){
 /* ===================== الإعدادات ===================== */
 
 function renderSettings(){
+  ensureSettingsLayout();
   document.querySelectorAll(".tab[data-mode]").forEach(function(b){ b.classList.toggle("active", b.getAttribute("data-mode")===S.mode); });
   $("modeHint").textContent = S.mode==="supabase"
     ? "في وضع Supabase: البيانات بتتكتب محلياً الأول (عشان ما تضيعش لو النت قطع) وبتتزامن مع السيرفر، والعمليات اللي مش متزامنة بتظهر في شريط الحالة فوق."
@@ -334,8 +401,7 @@ function renderSettings(){
   renderScalePanel();
   renderBackupPanel();
   renderRegistersPanel().catch(function(){});
-  renderPayMethodsPanel().catch(function(){});
-  renderSupplierPayMethodsPanel().catch(function(){});
+  renderPayMethodsPanel().then(function(){ return renderSupplierPayMethodsPanel(); }).catch(function(){});
 }
 
 document.querySelectorAll(".tab[data-mode]").forEach(function(b){
@@ -444,7 +510,7 @@ $("schemaBtn").addEventListener("click", function(){
 async function renderSupplierPayMethodsPanel(){
   if(!(S.user && S.user.role === "manager")) return;   // السيرفر بيسمح للمدير بس
   await SPM.load();
-  var host = $("view-settings");
+  var host = settingsHost("pay");
   if(!host) return;
   var card = $("supPayMethodsPanel");
   if(!card){
@@ -473,7 +539,7 @@ async function renderSupplierPayMethodsPanel(){
             + '<button type="button" class="btn-ghost btn-sm" data-spm-drop="'+x.i+'" style="margin:2px" title="حذف نهائي">✕ حذف</button>'; }).join("")
         + '</div>'
       : '';
-    card.innerHTML = '<h3 style="margin-top:0">طرق دفع الموردين</h3>'
+    card.innerHTML = '<h3 style="margin-top:0">طرق دفع للموردين</h3>'
       + '<p class="hint-line">دي الطرق اللي بتظهر في فورم دفع المورد وفي كشف حساب المورد. قائمة مستقلة عن طرق دفع الكاشير، يعني ما بتحسبش في الدرج ولا في تقارير الوردية. تقدر تضيف طريقة وتغيّر اسمها وترتّبها أو تحذفها. لو طريقة اتستخدمت في دفعات قبل كده، الحذف بيوقفها بدل ما يمسحها عشان الدفعات القديمة تفضل مفهومة.</p>'
       + '<div id="spmRows">' + rows + '</div>'
       + stoppedHtml
@@ -562,7 +628,7 @@ var _PM_BUCKETS = PM.BUCKETS;
 
 async function renderPayMethodsPanel(){
   await PM.loadMethods();
-  var host = $("view-settings");
+  var host = settingsHost("pay");
   if(!host) return;
   var card = $("payMethodsPanel");
   if(!card){
@@ -599,11 +665,11 @@ async function renderPayMethodsPanel(){
             + '<button type="button" class="btn-ghost btn-sm" data-pm-drop="'+x.i+'" style="margin:2px" title="حذف نهائي">✕ حذف</button>'; }).join("")
         + '</div>'
       : '';
-    card.innerHTML = '<h3 style="margin-top:0">طرق الدفع</h3>'
+    card.innerHTML = '<h3 style="margin-top:0">طرق دفع للعملاء</h3>'
       + '<p class="hint-line">دي الطرق اللي بتظهر للكاشير في شاشة الدفع. تقدر تضيف طريقة وتغيّر اسمها وترتّبها أو تحذفها. «كاش في الدرج» لو فلوسها بتتحسب في الدرج، و«آجل على العميل» لو بتتحمّل على حساب العميل. لو طريقة اتستخدمت في فواتير قبل كده، الحذف بيوقفها بدل ما يمسحها عشان تاريخ الفواتير يفضل مفهوم.</p>'
       + '<div id="pmRows">' + rows + '</div>'
       + stoppedHtml
-      + '<div class="toolbar" style="margin-top:10px"><button type="button" class="btn-green btn-sm" id="pmAdd">+ طريقة دفع جديدة</button></div>';
+      + '<div class="toolbar" style="margin-top:10px"><button type="button" class="btn-green btn-sm" id="pmAdd">+ طريقة دفع للعملاء جديدة</button></div>';
     bind();
   }
   function collect(){

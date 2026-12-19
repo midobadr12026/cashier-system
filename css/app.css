@@ -1084,3 +1084,10 @@ html,body{overflow-x:clip;max-width:100%}
   body.nav-hidden .main{flex:1 1 auto;min-width:0;width:100%}
 }
 .nav-toggle:focus-visible{outline:3px solid var(--focus-ring,rgba(14,124,134,.4));outline-offset:2px}
+
+/* ---- أقسام الإعدادات: تنقّل فوق، قسم واحد باين (طلب المالك) ---- */
+.settings-nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.settings-nav-btn{flex:1 1 auto;min-height:48px;padding:10px 14px;border:2px solid var(--border,#d5e2e4);border-radius:14px;background:var(--card,#fff);color:var(--text,#123);font:inherit;font-weight:700;cursor:pointer}
+.settings-nav-btn.active{border-color:var(--teal,#0e7c86);background:rgba(14,124,134,.10);color:var(--teal,#0e7c86)}
+.settings-nav-btn:focus-visible{outline:3px solid var(--amber,#e8a33d);outline-offset:2px}
+.settings-section{min-width:0}
