@@ -1,13 +1,14 @@
 import { flushOutbox, isCloud, loadCustomers, outboxPut, refreshPending } from "../api.js";
 import { S } from "../config.js";
 import { dbAll, dbPut, idbTx } from "../db.js";
-import { $, esc, fmtN, fmtP, genModal, toast, uid } from "../util.js";
+import { $, PAGE_SIZE, esc, fmtN, fmtP, genModal, pageState, paintPaged, toast, uid } from "../util.js";
 
 
 
 /* ===================== العملاء: الآجل والنقاط ===================== */
 
 var CUST = [];
+var custPage = pageState();
 
 function custById(id){
   for(var i=0;i<CUST.length;i++) if(CUST[i].id===id) return CUST[i];
@@ -99,7 +100,8 @@ function renderCustomers(){
   CUST.forEach(function(c){ total += (c.balance||0); pts += (c.points||0); });
   var sum = $("custSummary");
   if(sum) sum.innerHTML = '<span>عدد العملاء: <b>'+fmtN(CUST.length)+'</b></span><span>إجمالي المستحق: <b>'+fmtP(total)+'</b></span><span>إجمالي النقاط: <b>'+fmtN(pts)+'</b></span>';
-  box.innerHTML = CUST.map(function(c){
+  /* الملخص فوق محسوب على العملاء كلهم؛ الرسم بس اللي على دفعات */
+  paintPaged(box, CUST, function(c){
     var over = c.credit_limit>0 && (c.balance||0) >= c.credit_limit;
     return '<tr><td><b>'+esc(c.name)+'</b>'+(c.address?'<br><span class="mini">'+esc(c.address)+'</span>':'')+'</td>'
       +'<td style="direction:ltr;text-align:right">'+esc(c.phone||"—")+'</td>'
@@ -108,14 +110,18 @@ function renderCustomers(){
       +'<td>'+fmtN(c.points||0)+'</td>'
       +'<td style="white-space:nowrap"><button class="btn-ghost btn-sm" data-cust-edit="'+esc(c.id)+'">تعديل</button>'
       +' <button class="btn-ghost btn-sm" data-cust-pay="'+esc(c.id)+'">تحصيل</button></td></tr>';
-  }).join("") || '<tr><td colspan="6" class="empty-note">مفيش عملاء لسه — اضغط «عميل جديد».</td></tr>';
-  var eb = document.querySelectorAll("[data-cust-edit]");
-  for(var i=0;i<eb.length;i++) eb[i].addEventListener("click", function(){ openCustModal(this.getAttribute("data-cust-edit")); });
-  var pb = document.querySelectorAll("[data-cust-pay]");
-  for(var j=0;j<pb.length;j++) pb[j].addEventListener("click", function(){ openPayModal(this.getAttribute("data-cust-pay")); });
+  }, { state:custPage, colspan:6, unit:"عميل", repaint:renderCustomers,
+       empty:'<tr><td colspan="6" class="empty-note">مفيش عملاء لسه — اضغط «عميل جديد».</td></tr>',
+       after:function(){
+         var eb = document.querySelectorAll("[data-cust-edit]");
+         for(var i=0;i<eb.length;i++) eb[i].addEventListener("click", function(){ openCustModal(this.getAttribute("data-cust-edit")); });
+         var pb = document.querySelectorAll("[data-cust-pay]");
+         for(var j=0;j<pb.length;j++) pb[j].addEventListener("click", function(){ openPayModal(this.getAttribute("data-cust-pay")); });
+       } });
 }
 
 async function renderCustomersView(){
+  custPage.shown = PAGE_SIZE;
   try { await loadCustomers(); } catch(e){}   /* سحب العملاء من السيرفر للجهاز */
   await loadCustomersLocal();
   renderCustomers();

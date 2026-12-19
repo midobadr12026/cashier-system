@@ -29,7 +29,7 @@ async function sbRpc(name, body, opts){
   var url = String(S.cfg.sb_url).replace(/\/+$/,"") + "/rest/v1/rpc/" + name;
   var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
   var limit = (opts && opts.timeout) || 12000;
-  var timer = setTimeout(function(){ try{ if(ctrl) ctrl.abort(); }catch(e){} }, limit);
+  var timer = setTimeout(function(){ try{ if(ctrl) ctrl.abort(); }catch(e){ console.warn("[api:sbRpc:abort-timeout]", e); } }, limit);
   var res;
   try {
     res = await fetch(url, {
@@ -46,7 +46,7 @@ async function sbRpc(name, body, opts){
   var text = await res.text();
   if(!res.ok){
     var msg = text;
-    try { var j = JSON.parse(text); msg = j.message || j.error_description || j.error || text; } catch(e){}
+    try { var j = JSON.parse(text); msg = j.message || j.error_description || j.error || text; } catch(e){ console.warn("[api:sbRpc:parse-error-body]", e); }
     throw new Error(msg || ("HTTP "+res.status));
   }
   try { var _j = JSON.parse(text);
@@ -83,16 +83,16 @@ async function refreshPending(){
   var chip = $("syncChip");
   if(S.mode!=="supabase"){ chip.textContent="محلي — كل البيانات على الجهاز"; chip.className="chip"; return; }
   /* فاضل كام رقم فاتورة على الماكينة دي — بنوريه في البادج لو قرب يخلص */
-  var bl = null; try{ bl = await blockLeft(); }catch(e){}
+  var bl = null; try{ bl = await blockLeft(); }catch(e){ console.warn("[api:refreshPending:block-left]", e); }
   var lowTxt = (bl !== null && bl <= 50) ? " · فاضل "+fmtN(bl)+" رقم فاتورة" : "";
-  if(!S.online){ chip.textContent="أوفلاين · "+fmtN(S.pending)+" عملية مستنية"+lowTxt; chip.className="chip pending bad"; try{ await renderSyncBanner(); }catch(e){} return; }
+  if(!S.online){ chip.textContent="أوفلاين · "+fmtN(S.pending)+" عملية مستنية"+lowTxt; chip.className="chip pending bad"; try{ await renderSyncBanner(); }catch(e){ console.warn("[api:refreshPending:sync-banner-offline]", e); } return; }
   if(S.pending>0){
     if(!S.sbToken){ chip.textContent="محتاج تسجيل دخول · "+fmtN(S.pending)+" مستنية"; chip.className="chip pending bad"; }
     else { chip.textContent="مزامنة · "+fmtN(S.pending)+" مستنية"; chip.className="chip pending"; }
   }
   else { chip.textContent="متزامن مع Supabase ✓"; chip.className="chip pending ok"; }
   if(lowTxt){ chip.textContent += lowTxt; chip.className += " bad"; }
-  try{ await renderSyncBanner(); }catch(e){}
+  try{ await renderSyncBanner(); }catch(e){ console.warn("[api:refreshPending:sync-banner]", e); }
 }
 
 /* شريط ظاهر دايمًا لما تبقى فيه فاتورة ما وصلتش للسيرفر — عشان تظهر للكاشير مش تتخبى */
@@ -101,11 +101,11 @@ async function renderSyncBanner(){
   var rows = (await dbAll("outbox")).filter(function(r){ return !!r.error && !r.discarded_at; });
   var warn = "";
   var wipeHtml = "";
-  try{ var _w = await wipedCheck(); if(_w && _w.wiped){ wipeHtml = '<div class="notice" style="border-color:var(--red);margin-bottom:8px"><b style="color:var(--red)">بيانات الجهاز شكلها اتمسحت</b><div class="mini" style="margin-top:6px">مفيش عمليات مستنية، وفواتير الجهاز أقل من آخر نسخة محفوظة ('+fmtN(_w.snap_sales)+' فاتورة، آخر رقم '+fmtN(_w.snap_max)+'). صدّر نسخة قبل أي شغل جديد.</div><div style="margin-top:8px"><button type="button" class="btn-green btn-sm" id="bkExportBtn">صدّر فواتير اليوم</button></div></div>'; } }catch(e){}
+  try{ var _w = await wipedCheck(); if(_w && _w.wiped){ wipeHtml = '<div class="notice" style="border-color:var(--red);margin-bottom:8px"><b style="color:var(--red)">بيانات الجهاز شكلها اتمسحت</b><div class="mini" style="margin-top:6px">مفيش عمليات مستنية، وفواتير الجهاز أقل من آخر نسخة محفوظة ('+fmtN(_w.snap_sales)+' فاتورة، آخر رقم '+fmtN(_w.snap_max)+'). صدّر نسخة قبل أي شغل جديد.</div><div style="margin-top:8px"><button type="button" class="btn-green btn-sm" id="bkExportBtn">صدّر فواتير اليوم</button></div></div>'; } }catch(e){ console.error("[api:renderSyncBanner:wiped-check]", e); }
   try{
     var left = await blockLeft();
     if(left !== null && left <= 50) warn = '<div class="mini" style="margin-top:6px;color:var(--red)">فاضل '+fmtN(left)+' رقم فاتورة بس على الماكينة دي — وصّل النت عشان تاخد أرقام جديدة.</div>';
-  }catch(e){}
+  }catch(e){ console.warn("[api:renderSyncBanner:block-left]", e); }
   if(!rows.length && !warn && !wipeHtml){ box.classList.add("hidden"); box.innerHTML = ""; return; }
   box.classList.remove("hidden");
   var btn = '<div style="margin-top:8px"><button type="button" class="btn-ghost btn-sm" id="syncBannerOpen">افتح شاشة المزامنة</button></div>';
@@ -149,7 +149,7 @@ async function repairShift(){
     }
     await dbPut("outbox", { id:uid(), kind:"shift_open", payload:S.shift, ref_id:S.shift.id,
       created_at:new Date().toISOString(), tries:0, error:null });
-  }catch(e){}
+  }catch(e){ console.error("[api:repairShift:queue-shift-open]", e); }
 }
 
 /* بعد شغل أوفلاين مفيش توكن — بنجدّده من كلمة السر والرقم السري اللي في الذاكرة
@@ -166,7 +166,7 @@ async function restoreToken(){
       try {
         var u = await sbRpc("pos_user_login", { p_token:S.sbToken, p_user_id:S.user.id, p_pin:S.offlinePin });
         if(u && u.token) S.sbToken = u.token;
-      } catch(e){ /* بنكمل بتوكن المحل: بيسمح بالبيع والمزامنة */ }
+      } catch(e){ console.warn("[api:restoreToken:user-login-fallback-store-token]", e); /* بنكمل بتوكن المحل: بيسمح بالبيع والمزامنة */ }
     }
     S.cfg.sb_token = S.sbToken;
     await metaSet("cfg", S.cfg);
@@ -235,9 +235,9 @@ async function scopeLocalStore(){
       var rows = await dbAll(names[i]);
       for(var j=0;j<rows.length;j++){
         var row = rows[j];
-        if(row && row.store_id && row.store_id !== keep){ try{ await dbDel(names[i], row.id); removed++; }catch(e){} }
+        if(row && row.store_id && row.store_id !== keep){ try{ await dbDel(names[i], row.id); removed++; }catch(e){ console.warn("[api:scopeLocalStore:delete-foreign-row]", e); } }
       }
-    }catch(e){}
+    }catch(e){ console.warn("[api:scopeLocalStore:read-table]", e); }
   }
   return removed;
 }
@@ -301,12 +301,12 @@ async function applyExchangePays(p, res){
     await dbPut("sales", s);
     changed = true;
   }
-  if(changed){ try{ renderAll(); }catch(e){} }
+  if(changed){ try{ renderAll(); }catch(e){ console.warn("[api:applyExchangePays:render]", e); } }
 }
 
 /* شاشة الرقم السري بتتسجّل من auth.js — عشان ملفات الـ js تفضل مستقلة عن بعضها */
 function setApprovalPrompt(fn){ approvalPrompt = fn; }
-try{ window.__posSetApprovalPrompt = setApprovalPrompt; }catch(e){}
+try{ window.__posSetApprovalPrompt = setApprovalPrompt; }catch(e){ console.warn("[api:register-approval-prompt]", e); }
 
 /* شاشة احتياطية مستقلة: لو auth.js ما سجّلش الشاشة، بنستخدم نفس #pinModal من غير أي اعتماد على ملف تاني */
 function askApprovalFallback(note, ops){
@@ -316,9 +316,9 @@ function askApprovalFallback(note, ops){
     $("pinModalNote").textContent = note || "";
     err.classList.add("hidden"); inp.value = "";
     modal.classList.remove("hidden");
-    setTimeout(function(){ try{ inp.focus(); }catch(e){} }, 50);
+    setTimeout(function(){ try{ inp.focus(); }catch(e){ console.warn("[api:askApprovalFallback:focus-pin]", e); } }, 50);
     var done = false;
-    function cleanup(){ try{ form.removeEventListener("submit", onSub); cancel.removeEventListener("click", onCan); }catch(e){} modal.classList.add("hidden"); }
+    function cleanup(){ try{ form.removeEventListener("submit", onSub); cancel.removeEventListener("click", onCan); }catch(e){ console.warn("[api:askApprovalFallback:cleanup-listeners]", e); } modal.classList.add("hidden"); }
     function finish(v){ if(done) return; done = true; cleanup(); resolve(v || null); }
     async function onSub(e){
       e.preventDefault();
@@ -397,7 +397,7 @@ async function flushOutbox(silent){
         rr.payload.approval = normApproval(rr.payload.approval, oidn);
         if(!rr.payload.approval) delete rr.payload.approval;
         rr.tries = 0; rr.blocked = false; rr.error = null;
-        try{ await dbPut("outbox", rr); }catch(e){}
+        try{ await dbPut("outbox", rr); }catch(e){ console.error("[api:flushOutbox:persist-normalized-approval]", e); }
       }
     }
     rows.forEach(function(r){
@@ -421,7 +421,7 @@ async function flushOutbox(silent){
             var t0 = (res0.byOp && res0.byOp[oid0]) || res0.first || null;
             if(!t0) continue;
             r0.payload = r0.payload || {}; r0.payload.approval = t0;
-            try{ await dbPut("outbox", r0); }catch(e){}
+            try{ await dbPut("outbox", r0); }catch(e){ console.error("[api:flushOutbox:persist-manager-approval]", e); toast("مش قادر أحفظ موافقة المدير على الجهاز — المزامنة هتكمل دلوقتي، وممكن تتطلب تاني بعدين."); }
           }
         }
       }
@@ -447,9 +447,9 @@ async function flushOutbox(silent){
         if(row.kind==="customer_save") await sbRpc("pos_customer_save", {p_token:S.sbToken, p_payload:row.payload})
         .catch(function(e){ if(/pos_customer_save|schema cache|Could not find/i.test(String(e&&e.message||e))) return sbRpc("pos_customer_save_impl", {p_token:S.sbToken, p_payload:row.payload}); throw e; });
         else if(row.kind==="customer_payment") await sbRpc("pos_customer_pay_v2", {p_token:S.sbToken, p_customer_id:row.payload.customer_id, p_amount:row.payload.amount, p_note:row.payload.note||null, p_method:row.payload.method||"cash", p_op_id:row.payload.op_id||row.id||null});
-        else if(row.kind==="sale"){ var sres = await sbRpc("pos_sale", {p_token:S.sbToken, p_payload:row.payload}); try{ await adoptInvoiceNo(row, sres); }catch(e){} }
-        else if(row.kind==="return"){ var rres = await sbRpc("pos_return", {p_token:S.sbToken, p_payload:row.payload, p_approval:normApproval(row.payload.approval||drainApproval||null, row.ref_id)}); try{ await adoptInvoiceNo(row, rres); }catch(e){} }
-        else if(row.kind==="exchange"){ var xres = await sbRpc("pos_exchange_v2", {p_token:S.sbToken, p_payload:row.payload, p_approval:normApproval(row.payload.approval||drainApproval||null, row.ref_id)}); try{ await applyExchangePays(row.payload, xres); }catch(e){} }
+        else if(row.kind==="sale"){ var sres = await sbRpc("pos_sale", {p_token:S.sbToken, p_payload:row.payload}); try{ await adoptInvoiceNo(row, sres); }catch(e){ console.error("[api:flushOutbox:adopt-invoice-no-sale]", e); toast("الفاتورة وصلت السيرفر، بس رقمها ما اتحدّثش على الجهاز — راجع رقم الفاتورة."); } }
+        else if(row.kind==="return"){ var rres = await sbRpc("pos_return", {p_token:S.sbToken, p_payload:row.payload, p_approval:normApproval(row.payload.approval||drainApproval||null, row.ref_id)}); try{ await adoptInvoiceNo(row, rres); }catch(e){ console.error("[api:flushOutbox:adopt-invoice-no-return]", e); toast("المرتجع وصل السيرفر، بس رقمه ما اتحدّثش على الجهاز — راجع رقم المرتجع."); } }
+        else if(row.kind==="exchange"){ var xres = await sbRpc("pos_exchange_v2", {p_token:S.sbToken, p_payload:row.payload, p_approval:normApproval(row.payload.approval||drainApproval||null, row.ref_id)}); try{ await applyExchangePays(row.payload, xres); }catch(e){ console.error("[api:flushOutbox:apply-exchange-pays]", e); toast("الاستبدال وصل السيرفر، بس طرق الدفع ما اتحدّثتش على الجهاز."); } }
         else if(row.kind==="shift_open") await sbRpc("pos_shift_open", {p_token:S.sbToken, p_payload:row.payload});
         else if(row.kind==="shift_close") await sbRpc("pos_shift_close", {p_token:S.sbToken, p_payload:row.payload});
         else if(row.kind==="audit") await sbRpc("pos_audit", {p_token:S.sbToken, p_payload:row.payload});
@@ -464,7 +464,7 @@ async function flushOutbox(silent){
           try{
             var sh2 = await dbGet("shifts", row.ref_id);
             if(sh2){ sh2.synced = true; await dbPut("shifts", sh2); if(S.shift && S.shift.id===sh2.id) S.shift.synced = true; }
-          }catch(e){}
+          }catch(e){ console.error("[api:flushOutbox:mark-shift-synced]", e); }
         }
         if(row.kind==="sale") delete pendSale[row.ref_id || (row.payload && row.payload.id)];
         if(row.kind==="sale" || row.kind==="return" || row.kind==="exchange"){
@@ -479,7 +479,7 @@ async function flushOutbox(silent){
         if(/عملية تانية|مبلغ تاني|انتهت صلاحيتها/i.test(emsg) && row.payload && row.payload.approval){
           delete row.payload.approval;
           row.tries = 0; row.blocked = false; row.error = null;
-          try{ await dbPut("outbox", row); }catch(e){}
+          try{ await dbPut("outbox", row); }catch(e){ console.error("[api:flushOutbox:clear-stale-approval]", e); }
         }
         if(needsApproval(row) && /موافقة/i.test(emsg) && !askedApproval && !silent){
           askedApproval = true;
@@ -518,7 +518,7 @@ async function flushOutbox(silent){
     syncing = false;
     if(touchedStock){
       // المخزون الحقيقي بقى على السيرفر — نحدّث الكاش المحلي فوراً
-      try { await loadProducts(); if(typeof renderAll==="function") renderAll(); } catch(e){}
+      try { await loadProducts(); if(typeof renderAll==="function") renderAll(); } catch(e){ console.warn("[api:flushOutbox:post-sync-refresh]", e); }
     }
     await refreshPending();
     if(!silent && S.pending===0) toast("تمت مزامنة كل العمليات مع Supabase.");
@@ -542,7 +542,7 @@ var DEFAULT_CASHIER_PERMS = ["sell","shift_open","shift_close"];
 async function loadPerms(){
   var uid = S.user ? S.user.id : "anon";
   var cached = null;
-  try { cached = await metaGet("perms_"+uid, null); } catch(e){}
+  try { cached = await metaGet("perms_"+uid, null); } catch(e){ console.warn("[api:loadPerms:cache-read]", e); }
   S.perms = Array.isArray(cached) ? cached
           : (S.user && S.user.role === "manager" ? null : DEFAULT_CASHIER_PERMS.slice());
   if(isCloud() && S.sbToken && navigator.onLine){
@@ -552,7 +552,7 @@ async function loadPerms(){
         S.perms = r.perms;
         await metaSet("perms_"+uid, r.perms);
       }
-    } catch(e){ /* أوفلاين أو توكن قديم: بنكمل بالكاش */ }
+    } catch(e){ console.warn("[api:loadPerms:server-fetch-cache-fallback]", e); /* أوفلاين أو توكن قديم: بنكمل بالكاش */ }
   }
   if(!S.perms) S.perms = [];
   S.permSet = {};
@@ -575,7 +575,7 @@ async function loadCustomers(){
           rows.forEach(function(c){ t.objectStore("customers").put(c); });
         });
       }
-    } catch(e){}
+    } catch(e){ console.warn("[api:loadCustomers:server-fetch-cache-fallback]", e); }
   }
   /* تنضيف: أي عميل مش تابع للمحل الحالي بيتشال من الجهاز — عميل محل قديم أو محل اتشال */
   try{
@@ -585,7 +585,7 @@ async function loadCustomers(){
     if(stale.length){
       await idbTx(["customers"],"readwrite", function(t){ stale.forEach(function(c){ t.objectStore("customers").delete(c.id); }); });
     }
-  }catch(e){}
+  }catch(e){ console.warn("[api:loadCustomers:stale-cleanup]", e); }
   if(isCloud() && Array.isArray(rows)) return rows;
   return (await dbAll("customers")).filter(function(c){ return c.store_id===S.store.id; });
 }
@@ -617,7 +617,7 @@ async function loadPromos(){
         await metaSet("promos", rows);
         return;
       }
-    } catch(e){ /* بنكمل بالكاش */ }
+    } catch(e){ console.warn("[api:loadPromos:server-fetch-cache-fallback]", e); /* بنكمل بالكاش */ }
   }
   try { S.promos = (await metaGet("promos", [])) || []; } catch(e){ S.promos = S.promos || []; }
 }
@@ -638,7 +638,7 @@ var KIND_LABEL = { sale:"فاتورة بيع", return:"مرتجع", exchange:"ا
 
 function syncRowHtml(row){
   var when = "";
-  try{ when = new Date(row.created_at).toLocaleString("ar-EG",{hour:"numeric",minute:"2-digit",day:"numeric",month:"numeric"}); }catch(e){}
+  try{ when = new Date(row.created_at).toLocaleString("ar-EG",{hour:"numeric",minute:"2-digit",day:"numeric",month:"numeric"}); }catch(e){ console.warn("[api:syncRowHtml:date-format]", e); }
   var amt = (row.payload && row.payload.total) ? (row.payload.total/100).toFixed(2)+" ج" : "";
   return '<div class="card" style="padding:10px;margin-bottom:8px">'
     + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">'
@@ -733,7 +733,7 @@ function wireSyncPanel(){
     if(S.pending>0) toast("لسه فيه "+fmtN(S.pending)+" عملية مستنية — شوف السبب تحت");
   });
 }
-try{ wireSyncPanel(); }catch(e){}
+try{ wireSyncPanel(); }catch(e){ console.error("[api:wireSyncPanel]", e); }
 
 /* ---- الفروع ---- */
 
@@ -788,7 +788,7 @@ async function snapshotNow(){
         var w = await fh.createWritable();
         await w.write(txt); await w.close();
       }
-    }catch(e){}
+    }catch(e){ console.warn("[api:snapshotNow:opfs-backup-file]", e); }
     return snap;
   }catch(e){ return null; }
 }
@@ -830,7 +830,7 @@ function downloadText(name, text, mime){
     var a = document.createElement("a");
     a.href = URL.createObjectURL(b); a.download = name;
     document.body.appendChild(a); a.click();
-    setTimeout(function(){ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} }, 4000);
+    setTimeout(function(){ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){ console.warn("[api:downloadText:revoke-url-cleanup]", e); } }, 4000);
     return true;
   }catch(e){ return false; }
 }
@@ -876,7 +876,7 @@ async function deviceSnapshotTake(){
     var txt = JSON.stringify(data);
     await metaSet(_devBkPrefix()+day, txt);
     await metaSet("devbk:last:"+(sid||"none"), day);
-    try{ await _devBkPrune(); }catch(e){}
+    try{ await _devBkPrune(); }catch(e){ console.warn("[api:deviceSnapshotTake:prune-old]", e); }
     return { day:day, bytes:txt.length };
   }catch(e){ return null; }
 }
@@ -895,7 +895,7 @@ async function deviceSnapshots(){
     var k = all[i] && all[i].key;
     if(!k || k.indexOf(pre) !== 0) continue;
     var v = all[i].value, txt = typeof v === "string" ? v : JSON.stringify(v);
-    var meta = null; try{ meta = JSON.parse(txt); }catch(e){}
+    var meta = null; try{ meta = JSON.parse(txt); }catch(e){ console.warn("[api:deviceSnapshots:parse-meta]", e); }
     out.push({ day:k.slice(pre.length), bytes:txt.length, counts:(meta&&meta.counts)||null, at:(meta&&meta.at)||null });
   }
   out.sort(function(a,b){ return a.day < b.day ? 1 : -1; });
@@ -913,7 +913,7 @@ async function deviceBackupDaily(){
     var last = await metaGet("devbk:last:"+sid);
     if(last === day) return;
     await deviceSnapshotTake();
-  }catch(e){}
+  }catch(e){ console.error("[api:deviceBackupDaily]", e); }
 }
 
 export { isNetworkError, sbConfigured, withTimeout, setApprovalPrompt, sbRpc, auditRecord, outboxPut, pendingCount, refreshPending, syncing, flushOutbox, restoreToken, isCloud, loadProducts, loadCustomers, loadPromos, loadPerms, loadShift, renderSyncPanel, loadBranches, switchBranch, deviceId, instanceId, deviceRegister, scopeLocalStore, claimRegister, ensureInvoiceBlock, blockLeft, snapshotNow, lastSnapshot, wipedCheck, exportDayCsv, exportFullJson, serverBackups, serverBackupGet, serverBackupRestore, deviceSnapshotTake, deviceSnapshots, deviceSnapshotGet, deviceBackupDaily };

@@ -113,7 +113,7 @@ function applyActiveToView(){
 }
 
 function saveCarts(){
-  try{ syncActiveFromView(); }catch(e){}
+  try{ syncActiveFromView(); }catch(e){ console.warn("[cart:saveCarts:sync-view]", e); }
   clearTimeout(cartsSaveTimer);
   cartsSaveTimer = setTimeout(function(){
     try{
@@ -123,8 +123,8 @@ function saveCarts(){
           discType:c.discType, discValue:c.discValue, pay:c.pay, paid:c.paid, cust:c.cust||"", pts:c.pts||"",
           split:!!c.split, pays:(c.pays||{cash:"",card:"",visa:"",wallet:"",credit:""}), created_at:c.created_at };
       })};
-      metaSet(cartsKey(), payload);
-    }catch(e){}
+      metaSet(cartsKey(), payload).catch(function(e){ console.error("[cart:saveCarts:persist-async]", e); toast("مش قادر أحفظ السلات المفتوحة على الجهاز — لو قفلت الصفحة ممكن تضيع."); });
+    }catch(e){ console.error("[cart:saveCarts:persist]", e); toast("مش قادر أحفظ السلات المفتوحة على الجهاز — لو قفلت الصفحة ممكن تضيع."); }
   }, 250);
 }
 
@@ -221,7 +221,7 @@ async function restoreCarts(){
       });
       S.activeCartId = saved.active || S.carts[0].id;
     }
-  }catch(e){}
+  }catch(e){ console.error("[cart:restoreCarts:load]", e); toast("مش قادر أسترجع السلات المحفوظة على الجهاز."); }
   /* سطور السلة اللي مش من أصناف المحل الحالي بتتشال، والسليم بيفضل — بسطر واحد بيقول كده */
   try{
     var prods = await dbAll("products");
@@ -235,10 +235,10 @@ async function restoreCarts(){
       S.carts[c].lines = keep;
     }
     if(dropped){
-      try{ saveCarts(); }catch(e){}
+      try{ saveCarts(); }catch(e){ console.warn("[cart:restoreCarts:save-after-drop]", e); }
       toast("اتشال " + dropped + " صنف من السلة لأنهم مش من المحل ده");
     }
-  }catch(e){}
+  }catch(e){ console.error("[cart:restoreCarts:prune-foreign]", e); toast("مش قادر أراجع أصناف السلة على المحل الحالي — راجع السلة قبل البيع."); }
   applyActiveToView();
   renderCart();
 }
@@ -356,7 +356,7 @@ async function pendingCreditFor(custId){
       if(!p.customer_id || p.customer_id !== custId) return;
       (p.payments||[]).forEach(function(x){ if(x && x.method === "credit") sum += Number(x.amount||0); });
     });
-  }catch(e){}
+  }catch(e){ console.error("[cart:pendingCreditFor:outbox-read]", e); toast("مش قادر أقرأ الآجل المستني في الطابور — راجع حد العميل قبل البيع بالآجل."); }
   return sum;
 }
 
@@ -409,7 +409,7 @@ function renderCustPicker(){
   if(pf) pf.classList.toggle("hidden", !cu);
   var pv = $("pointsVal");
   if(pv) pv.value = fmtP(pointsPi());
-  if(!CUST.length){ loadCustomers().then(function(){ return loadCustomersLocal(); }).then(function(){ renderCustPicker(); }).catch(function(){}); }
+  if(!CUST.length){ loadCustomers().then(function(){ return loadCustomersLocal(); }).then(function(){ renderCustPicker(); }).catch(function(e){ console.warn("[cart:renderCustPicker:lazy-load-customers]", e); }); }
 }
 
 /* خطة الدفع: المبلغ على كل طريقة + المستلم نقدًا + الباقي للعميل.
@@ -598,7 +598,7 @@ $("checkoutBtn").addEventListener("click", async function(){
     if(!_cu0){ toast("البيع بالآجل محتاج اختيار عميل."); return; }
     /* الرصيد بيتحدّث من السيرفر قبل البيع بالآجل لو فيه نت — عشان ما نسمحش ببيع السيرفر هيرفضه */
     if(isCloud() && S.online){
-      try{ await loadCustomers(); await loadCustomersLocal(); }catch(e){}
+      try{ await loadCustomers(); await loadCustomersLocal(); }catch(e){ console.error("[cart:checkout:credit-customer-refresh]", e); toast("مش قادر أحدّث بيانات العميل قبل البيع بالآجل — شغال بالبيانات المحفوظة."); }
       _cu0 = custById(_cu0.id);
       if(!_cu0 || !customerInStore(_cu0)){ toast("العميل اللي مختاره مش تابع للمحل ده — اختار عميل تاني."); return; }
     }
@@ -707,7 +707,7 @@ async function commitSale(tot, plan, sid){
         await dbPut("customers", _crec);
         await loadCustomersLocal();
       }
-    }catch(e){}
+    }catch(e){ console.error("[cart:commitSale:customer-balance-points]", e); toast("الفاتورة اتسجلت، بس رصيد العميل ونقاطه ما اتحدّثوش على الجهاز."); }
   }
   finishActiveCart();
   focusBarcode();
@@ -718,9 +718,9 @@ async function commitSale(tot, plan, sid){
   flushOutbox(true);
   openPrintPreview("فاتورة بيع رقم "+fmtN(sale.invoice_no), receiptHTML(sale, lines), "receipt");
   toast("اتسجلت الفاتورة رقم "+fmtN(sale.invoice_no)+" باسم "+S.user.name);
-  snapshotNow().catch(function(){});
-  if(isCloud() && S.online){ ensureInvoiceBlock(true).catch(function(){}); }
-  autoPrint(receiptHTML(sale, lines), "receipt").catch(function(){});
+  snapshotNow().catch(function(e){ console.warn("[cart:commitSale:snapshot]", e); });
+  if(isCloud() && S.online){ ensureInvoiceBlock(true).catch(function(e){ console.warn("[cart:commitSale:invoice-block-refill]", e); }); }
+  autoPrint(receiptHTML(sale, lines), "receipt").catch(function(e){ console.error("[cart:commitSale:auto-print]", e); toast("الفاتورة اتسجلت، بس الطباعة التلقائية فشلت — اطبعها من شاشة الفواتير."); });
 }
 
 
@@ -906,18 +906,18 @@ async function commitReturn(lines, reason, forcedId){
     return;
   }
   await loadProducts();
-  if(sale.customer_id){ try{ await loadCustomersLocal(); }catch(e){} }
+  if(sale.customer_id){ try{ await loadCustomersLocal(); }catch(e){ console.error("[cart:commitReturn:reload-customers-local]", e); } }
   S.ret=null; $("retInvoiceInfo").innerHTML=""; $("retLines").innerHTML=""; $("retForm").classList.add("hidden");
   $("retInvoiceNo").value=""; $("retNote").value="";
   renderProducts(); renderCart(); renderShiftChip();
   await refreshPending(); await flushOutbox(true);
   /* بعد المرتجع: الرصيد والنقاط بتتقرأ من السيرفر (هو اللي بيحسب رجوع النقاط) */
-  if(sale.customer_id && isCloud()){ try{ await loadCustomers(); await loadCustomersLocal(); renderCustPicker(); }catch(e){} }
-  try{ var _rs = (await dbAll("sales")).filter(function(x){ return x.id===retId; })[0]; if(_rs && Number(_rs.invoice_no)>0) sale.invoice_no = Number(_rs.invoice_no); }catch(e){}
+  if(sale.customer_id && isCloud()){ try{ await loadCustomers(); await loadCustomersLocal(); renderCustPicker(); }catch(e){ console.error("[cart:commitReturn:customer-refresh]", e); } }
+  try{ var _rs = (await dbAll("sales")).filter(function(x){ return x.id===retId; })[0]; if(_rs && Number(_rs.invoice_no)>0) sale.invoice_no = Number(_rs.invoice_no); }catch(e){ console.error("[cart:commitReturn:reread-invoice-no]", e); }
   openPrintPreview("إيصال مرتجع رقم "+fmtN(sale.invoice_no), receiptHTML(sale, lines), "receipt");
   toast("اتسجل المرتجع رقم "+fmtN(sale.invoice_no)+" — المبلغ المسترد "+fmtP(tot.total)
     + (sale.credit_amount>0 ? " · اتخصم من الآجل "+fmtP(sale.credit_amount) : ""));
-  autoPrint(receiptHTML(sale, lines), "receipt").catch(function(){});
+  autoPrint(receiptHTML(sale, lines), "receipt").catch(function(e){ console.error("[cart:commitReturn:auto-print]", e); toast("المرتجع اتسجل، بس الطباعة التلقائية فشلت — اطبعه من شاشة الفواتير."); });
 }
 
 
@@ -1262,7 +1262,7 @@ async function commitExchange(lines, newLines, reason, forcedRetId){
   renderProducts(); renderCart(); renderShiftChip();
   await refreshPending(); await flushOutbox(true);
   /* بعد الاستبدال: الرصيد والنقاط بتتقرأ من السيرفر (هو اللي بيحسبهم) */
-  if(orig.customer_id && isCloud()){ try{ await loadCustomers(); await loadCustomersLocal(); renderCustPicker(); }catch(e){} }
+  if(orig.customer_id && isCloud()){ try{ await loadCustomers(); await loadCustomersLocal(); renderCustPicker(); }catch(e){ console.error("[cart:commitExchange:customer-refresh]", e); } }
   var diff = nt.total - rt.total;
   toast("اتسجل الاستبدال — راجع "+fmtN(ret.invoice_no)+" وجديد "+fmtN(nw.invoice_no)
     + (diff>0 ? (" · على العميل "+fmtP(diff)) : diff<0 ? (" · يرجعه للعميل "+fmtP(-diff)) : ""));

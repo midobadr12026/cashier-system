@@ -186,7 +186,7 @@ function renderPayButtons(){
           + (m.icon||"•") + ' ' + esc(m.name) + '</button>';
       }).join("");
       payBtns = w2.querySelectorAll(".pay-btn");
-    }).catch(function(){});
+    }).catch(function(e){ console.warn("[cashier:renderPayButtons:sync-methods]", e); });
   }
 }
 
@@ -253,7 +253,7 @@ async function openCamScan(){
   var video = $("camScanVideo");
   if(!video){ closeCamScan(); return; }
   video.srcObject = _camStream;
-  try{ await video.play(); }catch(e){}
+  try{ await video.play(); }catch(e){ console.warn("[cashier:camScan:video-play]", e); }
   var detector;
   try{ detector = new BarcodeDetector(); }
   catch(e){ closeCamScan(); toast("مسح الباركود بالكاميرا مش مدعوم في المتصفح ده — اكتب الباركود يدوي."); return; }

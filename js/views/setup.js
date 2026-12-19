@@ -26,7 +26,7 @@ function showStoreLogin(){
   try {
     var rr = JSON.parse(localStorage.getItem("pos_remember_v1") || "null");
     if(rr && rr.storeCode && !$("storeCode").value) $("storeCode").value = rr.storeCode;
-  } catch(e){}
+  } catch(e){ console.warn("[setup:showStoreLogin:remembered-store-code]", e); }
   $("modeBox").innerHTML = isCloud()
     ? '<b>وضع التشغيل:</b> Supabase — التحقق من كلمة السر والرقم السري بيتم على السيرفر، والعمليات بتتزامن تلقائياً.'
     : '<b>وضع التشغيل:</b> محلي على الجهاز — البيانات محفوظة في قاعدة بيانات المتصفح (IndexedDB)، ومفيش حاجة بتتبعت لحد.';

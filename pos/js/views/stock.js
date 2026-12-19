@@ -1,6 +1,6 @@
 import { isCloud, loadProducts, sbRpc } from "../api.js";
 import { S, can } from "../config.js";
-import { $, esc, fmtP, fmtPnum, isoDay, parseQty, qtyLabel, toast } from "../util.js";
+import { $, PAGE_SIZE, esc, fmtP, fmtPnum, isoDay, pageState, paintPaged, parseQty, qtyLabel, toast } from "../util.js";
 import { prodById, renderProducts } from "./cashier.js";
 
 
@@ -8,6 +8,7 @@ import { prodById, renderProducts } from "./cashier.js";
 
 var MOVES = [], BATCHES = [], TRS = [], EXP = null;
 var picked = null;
+var movesPage = pageState(), trPage = pageState(), batchPage = pageState();
 var trLines = [];
 
 function online(){ return isCloud() && !!S.sbToken && navigator.onLine; }
@@ -39,6 +40,7 @@ async function selectProduct(id){
 }
 
 async function loadBatches(pid){
+  batchPage.shown = PAGE_SIZE;
   if(!online()){ BATCHES = []; renderBatches(); return; }
   try{
     BATCHES = (await sbRpc("pos_stock_batches", { p_token:S.sbToken, p_product:pid })) || [];
@@ -47,11 +49,12 @@ async function loadBatches(pid){
 }
 
 function renderBatches(){
-  $("stkBatches").innerHTML = BATCHES.map(function(b){
+  paintPaged($("stkBatches"), BATCHES, function(b){
     return '<tr><td>'+esc(b.batch_no||"—")+'</td>'
       + '<td>'+qtyLabel(b.qty_milli,"piece")+'</td><td>'+fmtP(b.unit_cost)+'</td>'
       + '<td></td></tr>';
-  }).join("") || '<tr><td colspan="4" class="empty-note">اختار صنف لعرض التشغيلات.</td></tr>';
+  }, { state:batchPage, colspan:4, unit:"تشغيلة", repaint:renderBatches,
+       empty:'<tr><td colspan="4" class="empty-note">اختار صنف لعرض التشغيلات.</td></tr>' });
 }
 
 $("stkSearch").addEventListener("input", renderPick);
@@ -78,6 +81,7 @@ $("stkMoveForm").addEventListener("submit", async function(e){
 });
 
 async function loadMoves(){
+  movesPage.shown = PAGE_SIZE;
   if(!online()){ MOVES=[]; renderMoves(); return; }
   var from = $("stkFrom").value || isoDay(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   var to = $("stkTo").value || isoDay(new Date());
@@ -92,11 +96,12 @@ function kindName(k){
 }
 
 function renderMoves(){
-  $("stkMoves").innerHTML = MOVES.map(function(m){
+  paintPaged($("stkMoves"), MOVES, function(m){
     return '<tr><td>'+String(m.created_at).slice(0,10)+'</td><td>'+esc(kindName(m.kind))+'</td>'
       + '<td>'+esc(m.product)+'</td><td>'+qtyLabel(m.qty_milli,"piece")+'</td>'
       + '<td>'+esc(m.reason||"—")+'</td><td>'+esc(m.user_name||"—")+'</td></tr>';
-  }).join("") || '<tr><td colspan="6" class="empty-note">مفيش حركات في الفترة دي.</td></tr>';
+  }, { state:movesPage, colspan:6, unit:"حركة", repaint:renderMoves,
+       empty:'<tr><td colspan="6" class="empty-note">مفيش حركات في الفترة دي.</td></tr>' });
 }
 
 $("stkRun").addEventListener("click", loadMoves);
@@ -160,6 +165,7 @@ $("trSave").addEventListener("click", async function(){
 });
 
 async function loadTransfers(){
+  trPage.shown = PAGE_SIZE;
   if(!online()){ TRS=[]; renderTransfers(); return; }
   try{ TRS = (await sbRpc("pos_transfers_list", { p_token:S.sbToken })) || []; }
   catch(e){ TRS = []; }
@@ -167,21 +173,24 @@ async function loadTransfers(){
 }
 
 function renderTransfers(){
-  $("trBody").innerHTML = TRS.map(function(t){
+  paintPaged($("trBody"), TRS, function(t){
     return '<tr><td>'+fmtPnum(t.transfer_no)+'</td><td>'+esc(t.to_branch)+'</td>'
       + '<td>'+(t.status==="sent"?'<span class="badge ok">متبعت</span>':'<span class="badge warn">مسودة</span>')+'</td>'
       + '<td>'+fmtN0(t.lines)+'</td><td>'+String(t.created_at).slice(0,10)+'</td>'
       + '<td>'+(t.status==="draft"?'<button class="btn-green btn-sm" data-trsend="'+esc(t.id)+'">إرسال</button>':'—')+'</td></tr>';
-  }).join("") || '<tr><td colspan="6" class="empty-note">مفيش تحويلات.</td></tr>';
-  document.querySelectorAll("[data-trsend]").forEach(function(b){
-    b.addEventListener("click", async function(){
-      try{
-        var r = await sbRpc("pos_transfer_send", { p_token:S.sbToken, p_transfer:this.getAttribute("data-trsend") });
-        toast("اترسل التحويل "+fmtPnum(r.transfer_no)+" — خرج من المخزون بـ"+fmtP(r.total_cost));
-        await loadProducts(); renderProducts(); await loadTransfers(); await loadMoves();
-      } catch(e){ toast("مقدرناش نرسل: "+(e.message||e)); }
-    });
-  });
+  }, { state:trPage, colspan:6, unit:"تحويل", repaint:renderTransfers,
+       empty:'<tr><td colspan="6" class="empty-note">مفيش تحويلات.</td></tr>',
+       after:function(){
+         document.querySelectorAll("[data-trsend]").forEach(function(b){
+           b.addEventListener("click", async function(){
+             try{
+               var r = await sbRpc("pos_transfer_send", { p_token:S.sbToken, p_transfer:this.getAttribute("data-trsend") });
+               toast("اترسل التحويل "+fmtPnum(r.transfer_no)+" — خرج من المخزون بـ"+fmtP(r.total_cost));
+               await loadProducts(); renderProducts(); await loadTransfers(); await loadMoves();
+             } catch(e){ toast("مقدرناش نرسل: "+(e.message||e)); }
+           });
+         });
+       } });
 }
 
 function fmtN0(n){ return String(n||0); }

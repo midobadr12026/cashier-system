@@ -34,18 +34,18 @@ async function startSession(){
   var cloudDown = false;
   try { await withTimeout(loadProducts(), 6000); } catch(e){ cloudDown = true; S.online = false; }
   try { await withTimeout(loadPerms(), 6000); } catch(e){ cloudDown = true; }
-  try { await withTimeout(loadShift(), 3000); } catch(e){}
+  try { await withTimeout(loadShift(), 3000); } catch(e){ console.error("[auth:startSession:load-shift]", e); toast("مش قادر أقرأ الوردية المفتوحة على الجهاز — راجع صفحة الوردية قبل البيع."); }
   /* الماكينة: كل جهاز بياخد رقمه واسمه من السيرفر، وبعدها بنمسح أي صف محلي لمحل تاني */
-  try { await withTimeout(deviceRegister().then(function(r){ if(r && S.store){ S.store.register_id = String(r.number); } }), 6000); } catch(e){}
-  try { await withTimeout(scopeLocalStore(), 4000); } catch(e){}
-  try { setTimeout(function(){ deviceBackupDaily(); }, 3000); } catch(e){}
+  try { await withTimeout(deviceRegister().then(function(r){ if(r && S.store){ S.store.register_id = String(r.number); } }), 6000); } catch(e){ console.error("[auth:startSession:device-register]", e); }
+  try { await withTimeout(scopeLocalStore(), 4000); } catch(e){ console.error("[auth:startSession:scope-local-store]", e); }
+  try { setTimeout(function(){ deviceBackupDaily(); }, 3000); } catch(e){ console.warn("[auth:startSession:schedule-device-backup]", e); }
   /* جلسة مستعادة من «تذكرني»: S.store بيكون نسخة مختصرة — بنجيب صف المحل كامل من السيرفر
      عشان الضريبة والنقاط وإعدادات الطباعة تفضل صح بعد أي تحديث للصفحة */
   if(isCloud() && S.sbToken && S.store && S.store.vat_bp === undefined){
     try {
       var _st = await withTimeout(sbRpc("pos_store_get", { p_token:S.sbToken }), 5000);
       if(_st && _st.id){ S.store = Object.assign({}, S.store, _st); $("sideStoreName").textContent = S.store.name; }
-    } catch(e){}
+    } catch(e){ console.error("[auth:startSession:refresh-store-row]", e); }
   }
   applyPermUI();
   renderAll();
@@ -54,7 +54,7 @@ async function startSession(){
   await refreshBranchUI();
   wireBranchSwitch();
   /* أرقام الفواتير: بناخد بلوك للجهاز من السيرفر أول ما ندخل والنت شغال — عشان لو النت قطع بعد كده يفضل يبيع */
-  if(isCloud() && S.sbToken && S.store){ try{ await withTimeout(ensureInvoiceBlock(false), 5000); }catch(e){} }
+  if(isCloud() && S.sbToken && S.store){ try{ await withTimeout(ensureInvoiceBlock(false), 5000); }catch(e){ console.warn("[auth:startSession:invoice-block]", e); } }
   await refreshPending();
   if(cloudDown || (isCloud() && S.online === false)) toast("مش قادر أوصل للسيرفر — شغال بالبيانات المحفوظة");
   flushOutbox(true);
@@ -70,7 +70,7 @@ async function refreshBranchUI(){
   if(!bs.length){ sel.classList.add("hidden"); sel.innerHTML = ""; return; }
   /* الفرع المحفوظ ممكن يكون اتمسح أو اتغير: نرجع لفرع أول نظيف بدل شاشة فاضية */
   if(S.store && !bs.some(function(b){ return b.id === S.store.id; })){
-    try { await switchBranch(bs[0].id); rememberStore(); $("sideStoreName").textContent = S.store.name; } catch(e){}
+    try { await switchBranch(bs[0].id); rememberStore(); $("sideStoreName").textContent = S.store.name; } catch(e){ console.error("[auth:refreshBranchUI:auto-switch-branch]", e); toast("الفرع المحفوظ مش متاح، ومش قادر أنقلك لفرع تاني — اختار الفرع يدوي."); }
   }
   if(bs.length < 2){ sel.classList.add("hidden"); sel.innerHTML = ""; return; }
   sel.innerHTML = bs.map(function(b){ return '<option value="'+b.id+'"'+(b.is_current?" selected":"")+'>'+esc(b.name)+'</option>'; }).join("");
@@ -106,11 +106,11 @@ function readRemember(){
 }
 
 function writeRemember(obj){
-  try{ localStorage.setItem(RM_KEY, JSON.stringify(obj)); }catch(e){}
+  try{ localStorage.setItem(RM_KEY, JSON.stringify(obj)); }catch(e){ console.warn("[auth:writeRemember:localstorage]", e); }
 }
 
 function clearRemember(){
-  try{ localStorage.removeItem(RM_KEY); }catch(e){}
+  try{ localStorage.removeItem(RM_KEY); }catch(e){ console.error("[auth:clearRemember:localstorage]", e); toast("مش قادر أمسح بيانات الدخول المحفوظة من الجهاز."); }
 }
 
 function rememberStore(){
@@ -153,7 +153,7 @@ async function restoreRemember(){
   S.users = (r.users||[]).map(function(u){ return { id:u.id, store_id:r.storeId, name:u.name, role:u.role, active:true }; });
   S.user = { id:r.userId, store_id:r.storeId, name:r.userName || "", role:r.userRole || "cashier", active:true };
   S.sbToken = r.token || null;
-  if(S.sbToken){ S.cfg.sb_token = S.sbToken; try{ await metaSet("cfg", S.cfg); }catch(e){} }
+  if(S.sbToken){ S.cfg.sb_token = S.sbToken; try{ await metaSet("cfg", S.cfg); }catch(e){ console.warn("[auth:restoreRemember:persist-cfg]", e); } }
   S.managerUntil = S.user.role==="manager" ? Date.now()+10*60000 : 0;
   /* بنفتح على طول من البيانات المحفوظة. فحص التوكن بيحصل في الخلفية بعد ما الشاشة تفتح،
      عشان شبكة بطيئة أو سيرفر واقع مايخليش شاشة التحميل واقفة للأبد. */
@@ -164,26 +164,26 @@ async function restoreRemember(){
       if(isNetworkError(e) || /مهلة/.test(m)) return;      // شبكة: بنكمل بالكاش
       clearRemember();
       toast("انتهت الجلسة — سجّل الدخول من جديد");
-      try{ doLogout(); }catch(_){}
+      try{ doLogout(); }catch(_){ console.warn("[auth:restoreRemember:logout-after-session-expired]", _); }
     });
   }
   /* الواجهة الرئيسية بعد الدخول أو إعادة التحميل هي الكاشير دايماً،
      مش آخر صفحة كان مفتوح عليها */
-  try{ switchView("pos"); }catch(e){}
+  try{ switchView("pos"); }catch(e){ console.warn("[auth:restoreRemember:switch-view-pos]", e); }
   return true;
 }
 
 
 function doLogout(){
   // إلغاء الجلسة على السيرفر كمان، مش مسحها من الجهاز بس
-  try { if(S.sbToken && isCloud()) sbRpc("pos_logout", { p_token:S.sbToken }).catch(function(){}); } catch(e){}
+  try { if(S.sbToken && isCloud()) sbRpc("pos_logout", { p_token:S.sbToken }).catch(function(e){ console.warn("[auth:doLogout:server-logout]", e); }); } catch(e){ console.warn("[auth:doLogout:server-logout-call]", e); }
   // قفل الجلسة بالكامل: المستخدم والصلاحيات والكاش والسلة، ومسح «تذكرني»
   clearRemember();
   S.store=null; S.user=null; S.users=[]; S.cart=[]; S.shift=null; S.sbToken=null;
   S.perms=[]; S.permSet=null; S.approval=null; S.managerUntil=0;
   S.ret=null; S.retSel={}; S.ex=null; S.pay="cash"; S.split=false;
-  try{ sessionStorage.clear(); }catch(e){}
-  try{ $("discValue").value=0; $("paidInput").value=""; }catch(e){}
+  try{ sessionStorage.clear(); }catch(e){ console.warn("[auth:doLogout:session-storage-clear]", e); }
+  try{ $("discValue").value=0; $("paidInput").value=""; }catch(e){ console.warn("[auth:doLogout:reset-inputs]", e); }
   $("app").classList.add("hidden");
   showStoreLogin();
   $("storePass").value="";
@@ -220,7 +220,7 @@ function requireManager(note, cb, force){
 
 $("pinModalCancel").addEventListener("click", function(){
   $("pinModal").classList.add("hidden");
-  try{ window.__posApprOps = null; }catch(e){}
+  try{ window.__posApprOps = null; }catch(e){ console.warn("[auth:pinModalCancel:clear-approval-ops]", e); }
   pinCb=null;
   if(pinCancelCb){ var f=pinCancelCb; pinCancelCb=null; f(); }
 });
@@ -277,9 +277,9 @@ function __registerApprovalPrompt(fn){
 }
 __registerApprovalPrompt(function(note, ops){
   return new Promise(function(resolve){
-    try{ window.__posApprOps = (ops && ops.length) ? ops : null; }catch(e){}
+    try{ window.__posApprOps = (ops && ops.length) ? ops : null; }catch(e){ console.warn("[auth:approvalPrompt:set-approval-ops]", e); }
     var done = false;
-    function finish(v){ if(done) return; done = true; try{ setPinCancel(null); }catch(e){} resolve(v); }
+    function finish(v){ if(done) return; done = true; try{ setPinCancel(null); }catch(e){ console.warn("[auth:approvalPrompt:clear-pin-cancel]", e); } resolve(v); }
     try{
       setPinCancel(function(){ finish(null); });
       /* force: لازم رقم سر جديد كل مرة — التوكن بيخلص بعد ١٠ دقايق، والتوكن القديم هو سبب رفض المزامنة */

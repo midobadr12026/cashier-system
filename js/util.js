@@ -134,6 +134,37 @@ function genModal(title, bodyHTML, buttons){
   $("genModal").classList.remove("hidden");
 }
 
+/* ------------------------- رسم القوائم الطويلة على دفعات -------------------------
+   القوائم اللي ممكن تكبر بلا حد (فواتير، حركات مخزون، سجل تعديلات...)
+   بتترسم PAGE_SIZE سطر بس في الأول، وزرار «عرض المزيد» يزوّد دفعة.
+   الإجماليات بتتحسب برّه على البيانات كلها — هنا بنقطع الرسم بس.
+   الحالة (state) بتاعة كل قائمة لوحدها: { shown }، واللي بينادي بيرجعها
+   لـ PAGE_SIZE لما الفلتر/البحث يتغير. repaint بيعيد رسم جسم الجدول بس
+   من البيانات المحفوظة، من غير ما يجيب بيانات من الأول. */
+var PAGE_SIZE = 100;
+
+function pageState(){ return { shown: PAGE_SIZE }; }
+
+function paintPaged(el, rows, rowHTML, o){
+  if(!el) return;
+  o = o || {};
+  var list = rows.slice(0, o.state.shown);
+  el.innerHTML = list.map(rowHTML).join("") || o.empty || "";
+  if(rows.length > list.length){
+    var tr = document.createElement("tr");
+    tr.innerHTML = '<td colspan="'+(o.colspan||1)+'" style="text-align:center;padding:12px">'
+      + '<button type="button" class="btn-ghost btn-sm" data-paged-more="1">عرض المزيد ('+fmtN(rows.length-list.length)+' متبقي)</button>'
+      + '<div class="mini" style="margin-top:6px">ظاهر '+fmtN(list.length)+' من '+fmtN(rows.length)+(o.unit ? ' '+o.unit : '')+'</div></td>';
+    el.appendChild(tr);
+    var b = tr.querySelector("[data-paged-more]");
+    if(b) b.addEventListener("click", function(){
+      o.state.shown += PAGE_SIZE;
+      if(o.repaint) o.repaint();
+    });
+  }
+  if(o.after) o.after();
+}
+
 /* الكاشير بيشتغل بالباركود: المؤشر لازم يفضل في خانة الباركود طول الوقت،
    إلا لو فيه نافذة مفتوحة أو المستخدم بيكتب في خانة تانية. */
 function focusBarcode(){
@@ -150,7 +181,7 @@ function focusBarcode(){
   }catch(err){}
 }
 
-export { focusBarcode, $, enc, fmtP, fmtPnum, fmtN, parseMoney, parseQty, qtyLabel, unitLabel, timeStr, dateStr, dateTimeStr, isoDay, esc, normAr, uid, toastTimer, toast, b64, unb64, hashSecret, makeHash, verifyHash, genModal };
+export { focusBarcode, $, enc, fmtP, fmtPnum, fmtN, parseMoney, parseQty, qtyLabel, unitLabel, timeStr, dateStr, dateTimeStr, isoDay, esc, normAr, uid, toastTimer, toast, b64, unb64, hashSecret, makeHash, verifyHash, genModal, PAGE_SIZE, pageState, paintPaged };
 
 
 /* ===================== باركود الميزان (EAN-13) ===================== */

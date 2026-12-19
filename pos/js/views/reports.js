@@ -4,13 +4,110 @@ import { S, can } from "../config.js";
 import { dbAll, dbGet, idbReq, idbTx } from "../db.js";
 import { PAY_METHODS, payLabel, salePayments } from "../money.js";
 import { openPrintPreview, receiptHTML } from "../receipt.js";
-import { $, esc, fmtN, fmtP, fmtPnum, isoDay, qtyLabel, timeStr, toast } from "../util.js";
+import { $, PAGE_SIZE, esc, fmtN, fmtP, fmtPnum, isoDay, pageState, paintPaged, qtyLabel, timeStr, toast } from "../util.js";
 import { renderProducts } from "./cashier.js";
 import { renderShiftChip } from "./shift.js";
 
 
 
 /* ===================== التقارير ===================== */
+
+/* القوائم الطويلة في التقارير بتترسم على دفعات (paintPaged) من آخر
+   بيانات اتجابت؛ الإجماليات والملخصات بتتحسب على البيانات كلها قبل
+   الرسم، وزرار «عرض المزيد» بيعيد رسم جسم الجدول بس من غير ما يجيب
+   بيانات من الأول. العدادات بترجع للأول مع كل رسم كامل للتقارير. */
+var REP_CUST = [], REP_SALES = [], TRASH_ROWS = [];
+var SR_BAL = [], SR_REC = [], SR_BY = [];
+var custRepPage = pageState(), stockRepPage = pageState(), salesPage = pageState(), trashPage = pageState();
+var srBalPage = pageState(), srRecPage = pageState(), srByPage = pageState();
+
+function paintCustRep(){
+  paintPaged($("custRepBody"), REP_CUST, function(c){
+    var avail = c.credit_limit>0 ? Math.max(c.credit_limit - (c.balance||0), 0) : null;
+    var over = c.credit_limit>0 && (c.balance||0) >= c.credit_limit;
+    return '<tr><td><b>'+esc(c.name)+'</b>'+(c.phone?'<br><span class="mini">'+esc(c.phone)+'</span>':'')+'</td>'
+      + '<td'+(over?' style="color:var(--red);font-weight:900"':'')+'><b>'+fmtP(c.balance||0)+'</b></td>'
+      + '<td>'+(c.credit_limit>0?fmtP(c.credit_limit):'مفتوح')+'</td>'
+      + '<td>'+(avail!=null?fmtP(avail):'—')+'</td>'
+      + '<td>'+fmtN(c.points||0)+'</td></tr>';
+  }, { state:custRepPage, colspan:5, unit:"عميل", repaint:paintCustRep,
+       empty:'<tr><td colspan="5" class="empty-note">مفيش عملاء مسجلين لسه.</td></tr>' });
+}
+
+function paintStockRep(){
+  paintPaged($("stockBody"), S.products, function(p){
+    var q = (p.stock_milli||0)/1000;
+    return '<tr><td><b>'+esc(p.name)+'</b></td><td>'+qtyLabel(p.stock_milli||0,p.unit)+'</td><td>'+fmtP(p.buy_price)+'</td><td>'
+      + fmtP(Math.round(p.buy_price*q))+'</td><td>'+fmtP(p.sell_price)+'</td><td>'+fmtP(Math.round(p.sell_price*q))+'</td></tr>';
+  }, { state:stockRepPage, colspan:6, unit:"صنف", repaint:paintStockRep });
+}
+
+function paintSales(){
+  paintPaged($("salesBody"), REP_SALES, function(s){
+    var badge = s.void ? '<span class="badge low">ملغاة</span>' : (s.type==="return" ? '<span class="badge warn">مرتجع</span>' : '<span class="badge ok">بيع</span>');
+    return '<tr><td>'+fmtN(s.invoice_no)+'</td><td>'+timeStr(s.created_at)+'</td><td>'+esc(s.cashier_name)+'</td>'
+      +'<td>'+badge+'</td><td>'+payLabel(s.pay_method)+'</td><td><b>'+fmtP(s.total)+'</b></td>'
+      +'<td style="white-space:nowrap"><button class="btn-ghost btn-sm" data-reprint="'+esc(s.id)+'">🖨 إعادة طباعة</button>'
+      +(s.type==="sale" && !s.void ? ' <button class="btn-ghost btn-sm" data-void="'+esc(s.id)+'">إلغاء</button>' : '')
+      +(s.type==="sale" && !s.void && can("delete_sale") ? ' <button class="btn-ghost btn-sm" data-del="'+esc(s.id)+'">حذف</button>' : '')
+      +'</td></tr>';
+  }, { state:salesPage, colspan:7, unit:"فاتورة", repaint:paintSales,
+       empty:'<tr><td colspan="7" class="empty-note">مفيش فواتير النهاردة لسه.</td></tr>',
+       after:function(){
+         var rb = document.querySelectorAll("[data-reprint]");
+         for(var i=0;i<rb.length;i++){
+           rb[i].addEventListener("click", async function(){
+             var id = this.getAttribute("data-reprint");
+             var s = await dbGet("sales", id);
+             if(!s) return;
+             var items = (await dbAll("sale_items")).filter(function(x){ return x.sale_id===s.id; });
+             openPrintPreview("فاتورة "+fmtN(s.invoice_no), receiptHTML(s, items), "receipt");
+           });
+         }
+         var vb = document.querySelectorAll("[data-void]");
+         for(var v=0;v<vb.length;v++){
+           vb[v].addEventListener("click", async function(){
+             var id = this.getAttribute("data-void");
+             var vrow = null; try{ vrow = await dbGet("sales", id); }catch(e){}
+             window.__posApprOps = [{ kind:"void", op_id:id, amount:(vrow && vrow.total) || null }];
+             requireManager("إلغاء فاتورة — محتاج رقم سر المدير", function(){ voidSale(id); }, true);
+           });
+         }
+         var dbtns = document.querySelectorAll("[data-del]");
+         for(var d=0;d<dbtns.length;d++){
+           dbtns[d].addEventListener("click", function(){ deleteSale(this.getAttribute("data-del")); });
+         }
+       } });
+}
+
+function paintTrash(){
+  paintPaged($("trashBody"), TRASH_ROWS, function(s){
+    return '<tr><td>'+fmtN(s.invoice_no)+'</td><td>'+timeStr(s.created_at)+'</td><td>'+fmtP(s.total)+'</td>'
+      +'<td>'+esc(s.deleted_by||"—")+'</td><td>'+esc(s.delete_reason||"—")+'</td>'
+      +'<td style="white-space:nowrap"><button class="btn-ghost btn-sm" data-restore="'+esc(s.id)+'">استرجاع</button></td></tr>';
+  }, { state:trashPage, colspan:6, unit:"فاتورة", repaint:paintTrash,
+       after:function(){
+         var btns = document.querySelectorAll("[data-restore]");
+         for(var i=0;i<btns.length;i++){
+           btns[i].addEventListener("click", function(){ restoreSale(this.getAttribute("data-restore")); });
+         }
+       } });
+}
+
+function paintSupplierReports(){
+  paintPaged($("srBalances"), SR_BAL, function(s){
+    return '<tr><td>'+esc(s.name)+'</td><td dir="ltr">'+esc(s.phone||"—")+'</td><td><b>'+fmtP(s.balance)+'</b></td></tr>';
+  }, { state:srBalPage, colspan:3, unit:"مورد", repaint:paintSupplierReports,
+       empty:'<tr><td colspan="3" class="empty-note">مفيش موردين.</td></tr>' });
+  paintPaged($("srReceipts"), SR_REC, function(r){
+    return '<tr><td>'+fmtPnum(r.receipt_no)+'</td><td>'+esc(r.supplier)+'</td><td>'+fmtP(r.total_cost)+'</td><td>'+String(r.received_at).slice(0,10)+'</td></tr>';
+  }, { state:srRecPage, colspan:4, unit:"استلام", repaint:paintSupplierReports,
+       empty:'<tr><td colspan="4" class="empty-note">مفيش مشتريات في الفترة دي.</td></tr>' });
+  paintPaged($("srBySupplier"), SR_BY, function(x){
+    return '<tr><td>'+esc(x.name)+'</td><td><b>'+fmtP(x.total)+'</b></td></tr>';
+  }, { state:srByPage, colspan:2, unit:"مورد", repaint:paintSupplierReports,
+       empty:'<tr><td colspan="2" class="empty-note">—</td></tr>' });
+}
 
 async function todaySales(){
   var sales = (await dbAll("sales")).filter(function(s){ return s.store_id===S.store.id; });
@@ -24,6 +121,7 @@ async function deletedSales(){
 }
 
 async function renderReports(){
+  custRepPage.shown = PAGE_SIZE; stockRepPage.shown = PAGE_SIZE; salesPage.shown = PAGE_SIZE;
   var ts = await todaySales();
   var live = ts.filter(function(s){ return !s.void; });
   var salesOnly = live.filter(function(s){ return s.type==="sale"; });
@@ -178,16 +276,8 @@ async function renderReportMethods(){
     + ' · إجمالي النقاط: <b>'+fmtN(pts)+'</b>'
     + ' · آجل اليوم (صافي): <b>'+fmtP(creditToday)+'</b> من <b>'+fmtN(creditCount)+'</b> فاتورة آجل'
     + ' · تحصيلات اليوم: <b>'+fmtP(_payTotal)+'</b> (نقدي '+fmtP(_payBy.cash)+' · شبكة '+fmtP(_payBy.card)+' · محفظة '+fmtP(_payBy.wallet)+')';
-  var cb = $("custRepBody");
-  if(cb) cb.innerHTML = custAll.slice().sort(function(a,b){ return (b.balance||0)-(a.balance||0); }).map(function(c){
-    var avail = c.credit_limit>0 ? Math.max(c.credit_limit - (c.balance||0), 0) : null;
-    var over = c.credit_limit>0 && (c.balance||0) >= c.credit_limit;
-    return '<tr><td><b>'+esc(c.name)+'</b>'+(c.phone?'<br><span class="mini">'+esc(c.phone)+'</span>':'')+'</td>'
-      + '<td'+(over?' style="color:var(--red);font-weight:900"':'')+'><b>'+fmtP(c.balance||0)+'</b></td>'
-      + '<td>'+(c.credit_limit>0?fmtP(c.credit_limit):'مفتوح')+'</td>'
-      + '<td>'+(avail!=null?fmtP(avail):'—')+'</td>'
-      + '<td>'+fmtN(c.points||0)+'</td></tr>';
-  }).join("") || '<tr><td colspan="5" class="empty-note">مفيش عملاء مسجلين لسه.</td></tr>';
+  REP_CUST = custAll.slice().sort(function(a,b){ return (b.balance||0)-(a.balance||0); });
+  paintCustRep();
   var agg = {};
   var allItems = await dbAll("sale_items");
   salesOnly.forEach(function(s){
@@ -202,46 +292,15 @@ async function renderReportMethods(){
       + Math.round(t.milli/max*100)+'%"></span></span><span class="val">'+fmtN(t.milli/1000)+'</span></div>';
   }).join("") : '<div class="empty-note">لسه مفيش مبيعات النهاردة.</div>';
   var costVal=0, sellVal=0;
-  $("stockBody").innerHTML = S.products.map(function(p){
+  S.products.forEach(function(p){
     var q = (p.stock_milli||0)/1000;
     costVal += Math.round(p.buy_price*q); sellVal += Math.round(p.sell_price*q);
-    return '<tr><td><b>'+esc(p.name)+'</b></td><td>'+qtyLabel(p.stock_milli||0,p.unit)+'</td><td>'+fmtP(p.buy_price)+'</td><td>'
-      + fmtP(Math.round(p.buy_price*q))+'</td><td>'+fmtP(p.sell_price)+'</td><td>'+fmtP(Math.round(p.sell_price*q))+'</td></tr>';
-  }).join("");
+  });
+  paintStockRep();
   $("stockSummary").innerHTML = 'إجمالي قيمة المخزون بسعر الشراء: <b style="color:var(--green)">'+fmtP(costVal)
     +'</b> · القيمة المتوقعة بسعر البيع: <b style="color:var(--orange)">'+fmtP(sellVal)+'</b> · هامش متوقع: <b>'+fmtP(sellVal-costVal)+'</b>';
-  $("salesBody").innerHTML = ts.slice().sort(function(a,b){ return a.created_at<b.created_at?1:-1; }).map(function(s){
-    var badge = s.void ? '<span class="badge low">ملغاة</span>' : (s.type==="return" ? '<span class="badge warn">مرتجع</span>' : '<span class="badge ok">بيع</span>');
-    return '<tr><td>'+fmtN(s.invoice_no)+'</td><td>'+timeStr(s.created_at)+'</td><td>'+esc(s.cashier_name)+'</td>'
-      +'<td>'+badge+'</td><td>'+payLabel(s.pay_method)+'</td><td><b>'+fmtP(s.total)+'</b></td>'
-      +'<td style="white-space:nowrap"><button class="btn-ghost btn-sm" data-reprint="'+esc(s.id)+'">🖨 إعادة طباعة</button>'
-      +(s.type==="sale" && !s.void ? ' <button class="btn-ghost btn-sm" data-void="'+esc(s.id)+'">إلغاء</button>' : '')
-      +(s.type==="sale" && !s.void && can("delete_sale") ? ' <button class="btn-ghost btn-sm" data-del="'+esc(s.id)+'">حذف</button>' : '')
-      +'</td></tr>';
-  }).join("") || '<tr><td colspan="7" class="empty-note">مفيش فواتير النهاردة لسه.</td></tr>';
-  var rb = document.querySelectorAll("[data-reprint]");
-  for(var i=0;i<rb.length;i++){
-    rb[i].addEventListener("click", async function(){
-      var id = this.getAttribute("data-reprint");
-      var s = await dbGet("sales", id);
-      if(!s) return;
-      var items = (await dbAll("sale_items")).filter(function(x){ return x.sale_id===s.id; });
-      openPrintPreview("فاتورة "+fmtN(s.invoice_no), receiptHTML(s, items), "receipt");
-    });
-  }
-  var vb = document.querySelectorAll("[data-void]");
-  for(var v=0;v<vb.length;v++){
-    vb[v].addEventListener("click", async function(){
-      var id = this.getAttribute("data-void");
-      var vrow = null; try{ vrow = await dbGet("sales", id); }catch(e){}
-      window.__posApprOps = [{ kind:"void", op_id:id, amount:(vrow && vrow.total) || null }];
-      requireManager("إلغاء فاتورة — محتاج رقم سر المدير", function(){ voidSale(id); }, true);
-    });
-  }
-  var dbtns = document.querySelectorAll("[data-del]");
-  for(var d=0;d<dbtns.length;d++){
-    dbtns[d].addEventListener("click", function(){ deleteSale(this.getAttribute("data-del")); });
-  }
+  REP_SALES = ts.slice().sort(function(a,b){ return a.created_at<b.created_at?1:-1; });
+  paintSales();
   await renderTrash();
   renderSupplierReports();
 }
@@ -259,22 +318,15 @@ async function renderTrash(){
     box.id = "trashCard"; box.className = "card"; box.style.marginTop = "16px";
     card.parentNode.insertBefore(box, card.nextSibling);
   }
+  trashPage.shown = PAGE_SIZE;
   var rows = await deletedSales();
+  TRASH_ROWS = rows;
   box.innerHTML = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">'
     + '<b>سلة المحذوفات</b><span class="chip">'+fmtN(rows.length)+'</span></div>'
     + (rows.length
-      ? '<div class="table-wrap"><table><thead><tr><th>الفاتورة</th><th>الوقت</th><th>القيمة</th><th>اتحذفت بواسطة</th><th>السبب</th><th></th></tr></thead><tbody>'
-        + rows.map(function(s){
-            return '<tr><td>'+fmtN(s.invoice_no)+'</td><td>'+timeStr(s.created_at)+'</td><td>'+fmtP(s.total)+'</td>'
-              +'<td>'+esc(s.deleted_by||"—")+'</td><td>'+esc(s.delete_reason||"—")+'</td>'
-              +'<td style="white-space:nowrap"><button class="btn-ghost btn-sm" data-restore="'+esc(s.id)+'">استرجاع</button></td></tr>';
-          }).join("")
-        + '</tbody></table></div>'
+      ? '<div class="table-wrap"><table><thead><tr><th>الفاتورة</th><th>الوقت</th><th>القيمة</th><th>اتحذفت بواسطة</th><th>السبب</th><th></th></tr></thead><tbody id="trashBody"></tbody></table></div>'
       : '<div class="empty-note">مفيش فواتير محذوفة.</div>');
-  var btns = box.querySelectorAll("[data-restore]");
-  for(var i=0;i<btns.length;i++){
-    btns[i].addEventListener("click", function(){ restoreSale(this.getAttribute("data-restore")); });
-  }
+  if(rows.length) paintTrash();
 }
 
 
@@ -372,6 +424,7 @@ async function voidSale(id){
 
 async function renderSupplierReports(){
   if(!$("supReportsCard")) return;
+  srBalPage.shown = PAGE_SIZE; srRecPage.shown = PAGE_SIZE; srByPage.shown = PAGE_SIZE;
   var ok = isCloud() && S.sbToken && navigator.onLine;
   if(!ok){
     $("srBalances").innerHTML = '<tr><td colspan="3" class="empty-note">التقارير دي بتحتاج اتصال بالإنترنت.</td></tr>';
@@ -387,18 +440,9 @@ async function renderSupplierReports(){
     var bal = (await sbRpc("pos_report_supplier_balances", { p_token:S.sbToken })) || [];
     var pur = await sbRpc("pos_report_purchases", { p_token:S.sbToken, p_from:from, p_to:to });
 
-    $("srBalances").innerHTML = bal.map(function(s){
-      return '<tr><td>'+esc(s.name)+'</td><td dir="ltr">'+esc(s.phone||"—")+'</td><td><b>'+fmtP(s.balance)+'</b></td></tr>';
-    }).join("") || '<tr><td colspan="3" class="empty-note">مفيش موردين.</td></tr>';
-
+    SR_BAL = bal; SR_REC = pur.receipts || []; SR_BY = pur.by_supplier || [];
     $("srPurchTotal").textContent = fmtP(pur.total||0);
-    $("srReceipts").innerHTML = (pur.receipts||[]).map(function(r){
-      return '<tr><td>'+fmtPnum(r.receipt_no)+'</td><td>'+esc(r.supplier)+'</td><td>'+fmtP(r.total_cost)+'</td><td>'+String(r.received_at).slice(0,10)+'</td></tr>';
-    }).join("") || '<tr><td colspan="4" class="empty-note">مفيش مشتريات في الفترة دي.</td></tr>';
-
-    $("srBySupplier").innerHTML = (pur.by_supplier||[]).map(function(x){
-      return '<tr><td>'+esc(x.name)+'</td><td><b>'+fmtP(x.total)+'</b></td></tr>';
-    }).join("") || '<tr><td colspan="2" class="empty-note">—</td></tr>';
+    paintSupplierReports();
   } catch(e){
     $("srBalances").innerHTML = '<tr><td colspan="3" class="empty-note">مقدرناش نجيب التقرير: '+esc(e.message||String(e))+'</td></tr>';
   }

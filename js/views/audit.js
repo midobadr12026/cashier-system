@@ -1,7 +1,7 @@
 import { S } from "../config.js";
 import { dbAll } from "../db.js";
 import { isCloud, sbRpc } from "../api.js";
-import { $, dateTimeStr, esc } from "../util.js";
+import { $, PAGE_SIZE, dateTimeStr, esc, pageState, paintPaged } from "../util.js";
 
 
 
@@ -9,8 +9,21 @@ import { $, dateTimeStr, esc } from "../util.js";
 
 var AUDIT_LABELS = { discount:"خصم", return:"مرتجع", exchange:"استبدال", void:"إلغاء فاتورة", delete_sale:"حذف فاتورة", restore_sale:"استرجاع فاتورة", price_edit:"تعديل سعر", shift:"وردية", login:"دخول", approval:"موافقة مدير", user_save:"حفظ مستخدم", user_disable:"إيقاف مستخدم", user_enable:"تفعيل مستخدم", user_reset_pin:"تصفير رقم سري", price_override:"تخفيض سعر", approval_used:"استخدام موافقة مدير", customer_return:"مرتجع عميل" };
 
+/* آخر سجلات اتجابت (بعد الفلتر والترتيب) — «عرض المزيد» بيرسم منها
+   على طول من غير ما يجيب من الجهاز/السيرفر تاني. */
+var AUDIT_ROWS = [];
+var auditPage = pageState();
+
+function paintAudit(){
+  paintPaged($("auditBody"), AUDIT_ROWS, function(a){
+    return '<tr class="audit-row"><td>'+dateTimeStr(a.at)+'</td><td>'+esc(a.user_name||"—")+'</td>'
+      +'<td>'+(AUDIT_LABELS[a.action]||esc(a.action))+'</td><td>'+esc(a.details||"")+'</td><td style="direction:ltr">'+esc(a.ref||"")+'</td></tr>';
+  }, { state:auditPage, colspan:5, unit:"سجل", repaint:paintAudit,
+       empty:'<tr><td colspan="5" class="empty-note">مفيش عمليات مسجلة.</td></tr>' });
+}
 
 async function renderAudit(){
+  auditPage.shown = PAGE_SIZE;
   var filter = $("auditFilter").value;
   var rows = (await dbAll("audit")).filter(function(a){ return a.store_id===S.store.id; });
   if(isCloud() && S.sbToken && navigator.onLine){
@@ -25,10 +38,8 @@ async function renderAudit(){
   }
   rows = rows.filter(function(a){ return !filter || a.action===filter; });
   rows.sort(function(a,b){ return a.at<b.at?1:-1; });
-  $("auditBody").innerHTML = rows.slice(0,300).map(function(a){
-    return '<tr class="audit-row"><td>'+dateTimeStr(a.at)+'</td><td>'+esc(a.user_name||"—")+'</td>'
-      +'<td>'+(AUDIT_LABELS[a.action]||esc(a.action))+'</td><td>'+esc(a.details||"")+'</td><td style="direction:ltr">'+esc(a.ref||"")+'</td></tr>';
-  }).join("") || '<tr><td colspan="5" class="empty-note">مفيش عمليات مسجلة.</td></tr>';
+  AUDIT_ROWS = rows;
+  paintAudit();
 }
 
 $("auditFilter").addEventListener("change", renderAudit);
