@@ -754,7 +754,7 @@ alter table public.login_attempts enable row level security;
 revoke all on table public.login_attempts from public, anon, authenticated;
 
 create policy audit_log_no_anon on public.audit_log for ALL to anon using (false) with check (false);
-create policy audit_log_store_isolation on public.audit_log for ALL to authenticated using ((store_id = current_store_id())) with check ((store_id = current_store_id()));
+create policy audit_log_select_own_store on public.audit_log for select to authenticated using ((store_id = current_store_id()));
 create policy categories_select on public.categories for SELECT to public using ((store_id = current_store_id()));
 create policy customer_ledger_no_anon on public.customer_ledger for ALL to anon using (false) with check (false);
 create policy customer_ledger_store_isolation on public.customer_ledger for ALL to public using ((store_id = current_store_id())) with check ((store_id = current_store_id()));
@@ -1024,10 +1024,19 @@ CREATE OR REPLACE FUNCTION public.pos_audit(p_token uuid, p_payload jsonb)
  SECURITY DEFINER
  SET search_path TO 'public', 'extensions'
 AS $function$
+declare v_store uuid; v_user uuid; v_name text; v_action text; v_at timestamptz;
 begin
-  perform public.require_perm(p_token, 'view_audit');
-  return public.pos_audit_impl(p_token, p_payload);
-end; $function$
+  select store_id, user_id into v_store, v_user from public.require_session(p_token);
+  select name into v_name from public.store_users where id = v_user;
+  v_action := left(coalesce(nullif(btrim(p_payload->>'action'), ''), 'other'), 60);
+  v_at := coalesce((p_payload->>'at')::timestamptz, now());
+  if v_at > now() + interval '1 day' or v_at < now() - interval '1 year' then v_at := now(); end if;
+  insert into public.audit_log(store_id, user_id, user_name, action, details, ref, at)
+  values (v_store, v_user, coalesce(v_name, ''), v_action,
+          left(p_payload->>'details', 1000), left(p_payload->>'ref', 200), v_at);
+  return jsonb_build_object('ok', true);
+end;
+$function$
 
 
 CREATE OR REPLACE FUNCTION public.pos_audit_impl(p_token uuid, p_payload jsonb)
@@ -4670,6 +4679,37 @@ grant execute on function public.admin_reset_store_password(p_store uuid) to ser
 grant execute on function public.admin_set_store_password(p_store uuid, p_password text) to anon;
 grant execute on function public.admin_set_store_password(p_store uuid, p_password text) to authenticated;
 grant execute on function public.admin_set_store_password(p_store uuid, p_password text) to service_role;
+
+CREATE OR REPLACE FUNCTION public.audit_log_block_change()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public'
+AS $function$
+begin
+  raise exception 'سجل التدقيق append-only — التعديل والحذف ممنوعين' using errcode = '42501';
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.pos_audit_list(p_token uuid, p_limit int DEFAULT 300)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'extensions'
+AS $function$
+declare v_store uuid; v_user uuid;
+begin
+  select * into v_store, v_user from public.require_perm(p_token, 'view_audit');
+  return coalesce((
+    select jsonb_agg(row_to_json(a)::jsonb order by a.at desc)
+    from (select id, store_id, at, user_id, user_name, action, details, ref
+            from public.audit_log where store_id = v_store
+           order by at desc limit least(greatest(coalesce(p_limit, 300), 1), 1000)) a
+  ), '[]'::jsonb);
+end;
+$function$;
+
+drop trigger if exists audit_log_append_only on public.audit_log;
+create trigger audit_log_append_only before update or delete on public.audit_log
+  for each row execute function public.audit_log_block_change();
+revoke all on table public.audit_log from public, anon, authenticated;
+grant execute on function public.pos_audit_list(uuid, int) to anon, authenticated, service_role;
+revoke execute on function public.audit_log_block_change() from public, anon, authenticated;
+
 grant execute on function public.assert_manager_approval(p_store uuid, p_approval uuid) to service_role;
 grant execute on function public.assert_manager_approval(p_store uuid, p_approval uuid, p_op_id uuid, p_amount bigint) to service_role;
 grant execute on function public.consume_batches(p_store uuid, p_product uuid, p_qty bigint) to service_role;
