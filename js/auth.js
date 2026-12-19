@@ -128,6 +128,15 @@ function rememberStore(){
   writeRemember(r);
 }
 
+/* تحديث نسخة المحل في «تذكرني» بعد أي تعديل (لوجو/بيانات) عشان
+   تحديث الصفحة ما يرجعش نسخة قديمة من غير اللوجو */
+function refreshRememberStore(){
+  var r = readRemember();
+  if(!r || !S.store || r.storeId !== S.store.id) return;
+  r.storeName = S.store.name; r.storeCode = S.store.code; r.storeFull = S.store;
+  writeRemember(r);
+}
+
 function rememberUser(){
   var r = readRemember() || {};
   r.storeId = S.store && S.store.id;
@@ -162,6 +171,10 @@ async function restoreRemember(){
   var r = readRemember();
   if(!r || !r.storeId || !r.userId) return false;
   S.store = r.storeFull || { id:r.storeId, name:r.storeName || "المحل", code:r.storeCode || "" };
+  try{
+    var _localStore = (await dbAll("stores")).filter(function(x){ return x.id === r.storeId; })[0];
+    if(_localStore) S.store = Object.assign({}, _localStore, S.store, { logo: S.store.logo || _localStore.logo || "" });
+  }catch(e){ console.warn("[auth:restoreRemember:local-store]", e); }
   S.users = (r.users||[]).map(function(u){ return { id:u.id, store_id:r.storeId, name:u.name, role:u.role, active:true }; });
   S.user = { id:r.userId, store_id:r.storeId, name:r.userName || "", role:r.userRole || "cashier", active:true };
   S.sbToken = r.token || null;
@@ -331,4 +344,4 @@ __registerApprovalPrompt(function(note, ops){
   });
 });
 
-export { doLogout, isManagerNow, startSession, pinCb, requireManager, setPinCancel, restoreRemember, rememberStore, rememberUser, rememberView, refreshRememberUsers, refreshUsersForSwitch, clearRemember };
+export { doLogout, isManagerNow, startSession, pinCb, requireManager, setPinCancel, restoreRemember, rememberStore, rememberUser, rememberView, refreshRememberUsers, refreshRememberStore, refreshUsersForSwitch, clearRemember };

@@ -1,5 +1,5 @@
 import { auditRecord, deviceId, deviceSnapshotGet, deviceSnapshotTake, deviceSnapshots, exportDayCsv, exportFullJson, flushOutbox, isCloud, lastSnapshot, loadCustomers, loadProducts, outboxPut, refreshPending, sbRpc, serverBackupGet, serverBackupRestore, serverBackups, snapshotNow } from "../api.js";
-import { requireManager, setPinCancel } from "../auth.js";
+import { refreshRememberStore, requireManager, setPinCancel } from "../auth.js";
 import { APP_VERSION, S } from "../config.js";
 import { dbAll, dbGet, dbPut, idbTx, metaSet } from "../db.js";
 import { vatBp, vatMode } from "../money.js";
@@ -407,6 +407,7 @@ var LOGO_MAX_DIM = 400, LOGO_MAX_BYTES = 180 * 1024, LOGO_MAX_INPUT = 8 * 1024 *
 async function saveStoreRecord(rec){
   await dbPut("stores", rec);
   S.store = rec;
+  refreshRememberStore();
   if(isCloud()) await idbTx(["outbox"],"readwrite", function(t){ outboxPut(t,"store",Object.assign({},rec,{user_name:S.user?S.user.name:""}),rec.id); });
   $("sideStoreName").textContent = rec.name;
   renderCart(); renderShiftChip();

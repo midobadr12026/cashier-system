@@ -302,7 +302,6 @@ code.sql{display:block;background:#0d1512;color:#c9e8d8;border-radius:12px;paddi
 .wide-modal{max-width:760px}
 .tiny-code{background:#0d1512;color:#c9e8d8;border-radius:10px;padding:10px;font-size:11.5px;direction:ltr;text-align:left;overflow-x:auto;font-family:'Courier New',monospace;display:block}
 
-</style>
 
 /* إصدار الكاشير في الشريط الجانبي */
 .build-stamp{font-size:10.5px;opacity:.55;margin:-10px 8px 10px;padding-bottom:6px;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
@@ -1152,3 +1151,15 @@ input[type="checkbox"]{width:18px;height:18px;min-height:0;padding:0;margin:0;fl
 input[type="search"]{-webkit-appearance:textfield;appearance:textfield}
 input[type="search"]::-webkit-search-decoration,
 input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
+
+/* ---- سطر السلة: الأزرار جوه السلة دايمًا (موبايل ولاب) ---- */
+.cart-line{flex-wrap:wrap;max-width:100%;box-sizing:border-box}
+.cart-line .nm{flex:1 1 110px;min-width:0;overflow-wrap:break-word}
+.cart-line .cthumb,.cart-line .qty-ctrl,.cart-line .line-total,.cart-line .del-line{flex:none}
+.cart-line .line-total{min-width:0;white-space:nowrap}
+.cart-line .qty-in{width:64px;max-width:64px}
+@media (max-width:759px){
+  .cart-line{gap:8px;padding:10px}
+  .cart-line .cthumb{width:40px;height:40px}
+  .cart-line .qty-ctrl{margin-inline-start:auto}
+}
