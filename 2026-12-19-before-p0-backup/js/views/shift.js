@@ -1,0 +1,328 @@
+import { auditRecord, flushOutbox, isCloud, loadShift, outboxPut, refreshPending } from "../api.js";
+import { S } from "../config.js";
+import * as PM from "../paymethods.js";
+import { dbAll, idbTx } from "../db.js";
+import { PAY_METHODS, salePayments } from "../money.js";
+import { openPrintPreview } from "../receipt.js";
+import { switchView } from "../router.js";
+import { $, dateStr, dateTimeStr, esc, fmtN, fmtP, fmtPnum, isoDay, parseMoney, timeStr, toast, uid } from "../util.js";
+
+
+/* ===================== الوردية ===================== */
+
+function renderShiftChip(){
+  var chip = $("shiftChip");
+  if(S.shift){ chip.textContent = "الوردية: مفتوحة من "+timeStr(S.shift.opened_at); chip.className="chip"; }
+  else { chip.textContent = "الوردية: مقفولة"; chip.className="chip pending bad"; }
+}
+
+function renderShiftBanner(){
+  var b = $("shiftBanner");
+  if(!S.shift){
+    b.classList.remove("hidden");
+    b.innerHTML = '<div class="notice">مفيش وردية مفتوحة — لازم تفتح وردية وتسجل العُهدة قبل أول عملية بيع. <button class="btn-orange btn-sm" id="bannerOpenShift" style="margin-inline-start:8px">افتح وردية</button></div>';
+    var btn = $("bannerOpenShift");
+    if(btn) btn.addEventListener("click", function(){ switchView("shift"); });
+  } else b.classList.add("hidden");
+}
+
+async function shiftSales(){
+  if(!S.shift) return [];
+  var sales = (await dbAll("sales")).filter(function(s){ return s.store_id===S.store.id && s.shift_id===S.shift.id && !s.void; });
+  return sales;
+}
+
+/* تحصيلات العملاء المسجلة على الوردية دي — النقدي بس هو اللي بيزوّد الدرج */
+async function shiftCollections(){
+  if(!S.shift) return { cash:0, card:0, wallet:0, total:0, count:0 };
+  var rows = (await dbAll("customer_ledger")).filter(function(r){
+    return r.store_id===S.store.id && r.shift_id===S.shift.id && r.kind==="payment";
+  });
+  var out = { cash:0, card:0, wallet:0, total:0, count:rows.length };
+  rows.forEach(function(r){ var m = r.method||"cash"; var amt = Math.abs(r.amount||0); out[m] = (out[m]||0) + amt; out.total += amt; });
+  return out;
+}
+
+/* الوردية بتتحسب لكل طريقة دفع على حدة: نقدي / شبكة / فيزا / محفظة.
+   صافي كل طريقة = مبيعاتها ناقص مرتجعاتها، ومجموعهم = صافي الوردية. */
+/* مجموع الطرق اللي بتتحسب كاش في الدرج (بما فيها «نقدي») */
+function cashLikeNet(t){
+  var total = 0;
+  try{
+    var seen = {};
+    PM.list().forEach(function(m){
+      if(PM.isCashKey(m.id)){
+        var v = (t && t.netByKey && t.netByKey[m.id] != null) ? t.netByKey[m.id] : (m.id === "cash" ? t.cash : 0);
+        total += (v || 0); seen[m.id] = true;
+      }
+    });
+    if(!seen["cash"] && t) total += (t.cash || 0);
+  }catch(e){ total = (t && t.cash) || 0; }
+  return total;
+}
+
+/* صفوف طرق الدفع في التقارير: بتتاخد من طرق الدفع المتفعّلة في الإعدادات
+   بنفس الاسم والترتيب، ومجموع كل طريقة من فواتير الوردية نفسها. */
+function shiftMethodRows(t){
+  var ms = PM.activeMethods();
+  if(!ms.length) ms = [{ id:"cash", name:"نقدي" }];
+  return ms.map(function(m){
+    var n = (t && t.netByKey && t.netByKey[m.id] != null) ? t.netByKey[m.id] : 0;
+    return '<div class="r"><span>'+esc(m.name)+'</span><span>'+fmtP(n)+'</span></div>';
+  }).join("");
+}
+
+function shiftMethodReturns(t){
+  var ms = PM.activeMethods().filter(function(m){
+    return t && t.backByKey && (t.backByKey[m.id]||0) > 0;
+  });
+  if(!ms.length) return "";
+  return ms.map(function(m){
+    return '<div class="r"><span>مرتجع '+esc(m.name)+'</span><span>'+fmtP(t.backByKey[m.id]||0)+'</span></div>';
+  }).join("");
+}
+
+function shiftTotals(list){
+  var sum = function(arr){ return arr.reduce(function(a,s){ return a+s.total; },0); };
+  var sales = list.filter(function(s){ return s.type==="sale"; });
+  var rets = list.filter(function(s){ return s.type==="return"; });
+  var gross = {}, back = {};
+  var keys = PAY_METHODS.slice();
+  try{ PM.list().forEach(function(m){ if(keys.indexOf(m.id) < 0) keys.push(m.id); }); }catch(e){}
+  keys.forEach(function(m){ gross[m] = 0; back[m] = 0; });
+  sales.forEach(function(s){
+    var p = salePayments(s);
+    keys.forEach(function(m){ gross[m] += (p[m]||0); });
+  });
+  rets.forEach(function(s){
+    var p = salePayments(s);
+    keys.forEach(function(m){ back[m] += (p[m]||0); });
+  });
+  var netBy = {}, sumNet = 0;
+  PAY_METHODS.forEach(function(m){ netBy[m] = gross[m] - back[m]; sumNet += netBy[m]; });
+  var netByKey = {};
+  Object.keys(gross).forEach(function(k){ netByKey[k] = (gross[k]||0) - (back[k]||0); });
+  return { count:list.length, salesCount:sales.length, retCount:rets.length,
+    salesTotal:sum(sales), retTotal:sum(rets), net:sum(sales)-sum(rets),
+    cash:netBy.cash, card:netBy.card, visa:netBy.visa, wallet:netBy.wallet, credit:netBy.credit,
+    cashGross:gross.cash, cardGross:gross.card, visaGross:gross.visa, walletGross:gross.wallet,
+    cashReturns:back.cash, cardReturns:back.card, visaReturns:back.visa, walletReturns:back.wallet,
+    creditGross:gross.credit, creditReturns:back.credit,
+    byMethodTotal:sumNet, netByKey:netByKey, grossByKey:gross, backByKey:back,
+    discount:list.reduce(function(a,s){ return a+(s.discount||0); },0),
+    vat:list.reduce(function(a,s){ return a+(s.type==="return"?-s.vat:s.vat); },0) };
+}
+
+async function renderShift(){
+  try{ await PM.loadMethods(); }catch(e){}   // طرق الدفع من الإعدادات قبل أي حساب
+  var open = !!S.shift;
+  $("shiftOpenBox").classList.toggle("hidden", open);
+  var list = await shiftSales();
+  var t = shiftTotals(list);
+  $("shiftInvoices").textContent = fmtN(t.count);
+  $("shiftTotal").textContent = fmtP(t.net);
+  $("shiftCashCard").textContent = fmtP(cashLikeNet(t));
+  var _ms = PM.activeMethods();
+  if($("shiftMethodBreak")){
+    $("shiftMethodBreak").textContent = _ms.length
+      ? _ms.map(function(m){ var v = (t.netByKey && t.netByKey[m.id] != null) ? t.netByKey[m.id] : 0; return m.name+" "+fmtP(v); }).join(" · ")
+      : "";
+  }
+  if($("shiftCashLabel")) $("shiftCashLabel").textContent = "كاش في الدرج";
+  $("shiftFloat").textContent = open ? fmtP(S.shift.opening_float||0) : "—";
+  var shifts = (await dbAll("shifts")).filter(function(sh){ return sh.store_id===S.store.id && sh.status==="closed"; });
+  shifts.sort(function(a,b){ return a.closed_at<b.closed_at?1:-1; });
+  $("closedShifts").innerHTML = shifts.length ? '<div class="table-wrap"><table><thead><tr><th>الوردية</th><th>فتحها</th><th>اتفتحت</th><th>اتقفلت</th><th>قفلها</th><th>الفواتير</th><th>الصافي</th><th>العُهدة</th><th>المتوقع</th><th>المعدود</th><th>الفرق</th></tr></thead><tbody>'
+    + shifts.slice(0,20).map(function(z){
+        var diff = (z.counted_cash||0) - (z.expected_cash||0);
+        var opener = z.cashier_name || "—";
+        var closer = z.closed_by || opener;
+        var closerCell = (closer && closer !== opener) ? esc(closer) : '<span class="mini">هو نفسه</span>';
+        return '<tr><td dir="ltr" style="text-align:right;font-family:monospace">'+esc(String(z.id||"").slice(0,6))+'</td>'
+          +'<td><b>'+esc(opener)+'</b></td>'
+          +'<td>'+(z.opened_at?dateTimeStr(z.opened_at):"—")+'</td>'
+          +'<td>'+(z.closed_at?dateTimeStr(z.closed_at):"—")+'</td>'
+          +'<td>'+closerCell+'</td>'
+          +'<td>'+fmtN(z.invoice_count||0)+'</td><td>'+fmtP(z.net_total||0)
+          +'</td><td>'+fmtP(z.opening_float||0)+'</td><td>'+fmtP(z.expected_cash||0)+'</td><td>'+fmtP(z.counted_cash||0)+'</td>'
+          +'<td class="over-short '+(diff>=0?"pos":"neg")+'">'+(diff>=0?"+":"")+fmtP(diff)+'</td></tr>';
+      }).join("") + '</tbody></table></div>'
+    : '<div class="empty-note">لسه مفيش ورديات اتقفلت.</div>';
+  await renderOrphanCard();
+}
+
+/* فواتير من غير وردية: بنوريهم بدل ما نستخبيهم — دول مش داخلين في أي تقرير وردية */
+async function renderOrphanCard(){
+  var card = $("orphanCard");
+  if(!card){
+    var host = $("closedShifts");
+    if(!host || !host.parentNode) return;
+    card = document.createElement("div");
+    card.id = "orphanCard"; card.className = "card"; card.style.marginTop = "16px";
+    host.parentNode.insertBefore(card, host.previousSibling || host);
+  }
+  var today = isoDay(new Date());
+  var all = (await dbAll("sales")).filter(function(s){
+    return s.store_id===S.store.id && !s.void && !s.deleted_at && isoDay(s.created_at)===today;
+  });
+  var orphan = all.filter(function(s){ return !s.shift_id; });
+  var sum = orphan.reduce(function(a,s){ return a + (s.type==="return" ? -s.total : s.total); },0);
+  card.innerHTML = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b>فواتير بدون وردية</b>'
+    + '<span class="chip">'+fmtN(orphan.length)+'</span><span class="chip">'+fmtP(sum)+'</span></div>'
+    + (orphan.length
+      ? '<div class="mini">الفواتير دي محفوظة على الجهاز ومش مربوطة بوردية، فمش هتظهر في تقرير وردية. لو دي فواتير قديمة اتحفظت قبل ما الوردية توصل للسيرفر، سيبها زي ما هي.</div>'
+        + '<div class="table-wrap" style="margin-top:8px"><table><thead><tr><th>الفاتورة</th><th>الوقت</th><th>النوع</th><th>القيمة</th></tr></thead><tbody>'
+        + orphan.slice().sort(function(a,b){ return a.created_at<b.created_at?1:-1; }).map(function(s){
+            return '<tr><td>'+fmtN(s.invoice_no)+'</td><td>'+timeStr(s.created_at)+'</td><td>'+(s.type==="return"?"مرتجع":"بيع")+'</td><td>'+fmtP(s.total)+'</td></tr>';
+          }).join("")
+        + '</tbody></table></div>'
+      : '<div class="empty-note">كل فواتير النهاردة مربوطة بوردية.</div>');
+}
+
+$("openShiftBtn").addEventListener("click", async function(){
+  if(S.shift){ toast("فيه وردية مفتوحة بالفعل."); return; }
+  var fl = parseMoney($("openFloat").value);
+  var shift = { id:uid(), store_id:S.store.id, register_id:String(S.store.register_id||"1"),
+    cashier_id:S.user.id, cashier_name:S.user.name, opened_at:new Date().toISOString(),
+    opening_float:fl, status:"open", closed_at:null, counted_cash:null, expected_cash:null, over_short:null, x_count:0 };
+  await idbTx(["shifts","audit","outbox"],"readwrite", function(t){
+    t.objectStore("shifts").put(shift);
+    auditRecord(t, "shift", "فتح وردية بعُهدة "+fmtPnum(fl), "shift:"+shift.id);
+    if(isCloud()) outboxPut(t, "shift_open", shift, shift.id);
+  });
+  S.shift = shift;
+  renderShiftChip(); renderShiftBanner(); renderShift();
+  await refreshPending(); flushOutbox(true);
+  toast("اتفتحت الوردية بعُهدة "+fmtP(fl));
+});
+
+
+
+async function shiftReportHTML(kind, extra){
+  var list = await shiftSales();
+  var t = shiftTotals(list);
+  var col = await shiftCollections();
+  var store = S.store, sh = S.shift || {};
+  var _allSales = await dbAll("sales"); var _byId = {}; _allSales.forEach(function(x){ _byId[x.id] = x; });
+  var _cross = list.filter(function(s){ if(s.type!=="return") return false; var o = s.ref_invoice_id ? _byId[s.ref_invoice_id] : null; return !o || o.shift_id !== sh.id; });
+  var crossLine = _cross.length ? '<div class="sep"></div><div class="r"><span>مرتجع فاتورة من جهاز أو وردية تانية</span><span>'+fmtP(_cross.reduce(function(a,s){ return a + s.total; },0))+'</span></div><div class="mini">المرتجع ده اتصرف من الدرج وفاتورته الأصلية اتعملت على جهاز أو وردية تانية، فالنقدية المتوقعة أقل بالمبلغ ده. مش خطأ من الكاشير.</div>' : '';
+  var body = '<div class="receipt-v2"><h4>'+esc(store.name)+'</h4>'
+    +'<div class="c small">'+esc(store.address||"")+'</div>'
+    +'<div class="c small">'+(store.tax_reg_no?('الرقم الضريبي: '+esc(store.tax_reg_no)):'')+'</div>'
+    +'<div class="sep"></div>'
+    +'<div class="c" style="font-weight:900;font-size:14px">'+(kind==="Z"?"تقرير تقفيل وردية":"تقرير وردية")+'</div>'
+    +'<div class="c small">'+esc(dateStr(new Date()))+' — '+esc(timeStr(new Date()))+'</div>'
+    +'<div class="sep"></div>'
+    +'<div class="r"><span>الكاشير</span><span>'+esc(sh.cashier_name||S.user.name)+'</span></div>'
+    +'<div class="r"><span>الكاشير/ماكينة</span><span>'+esc(String(sh.register_id||store.register_id||"1"))+'</span></div>'
+    +'<div class="r"><span>بداية الوردية</span><span>'+dateTimeStr(sh.opened_at||new Date())+'</span></div>'
+    +'<div class="r"><span>وقت التقرير</span><span>'+dateTimeStr(new Date())+'</span></div>'
+    +'<div class="sep"></div>'
+    +'<div class="r"><span>عدد الفواتير</span><span>'+fmtN(t.count)+'</span></div>'
+    +'<div class="r"><span>فواتير بيع</span><span>'+fmtN(t.salesCount)+'</span></div>'
+    +'<div class="r"><span>مرتجعات</span><span>'+fmtN(t.retCount)+'</span></div>'
+    +'<div class="r"><span>إجمالي البيع</span><span>'+fmtP(t.salesTotal)+'</span></div>'
+    +'<div class="r"><span>إجمالي المرتجعات</span><span>'+fmtP(t.retTotal)+'</span></div>'
+    +'<div class="r"><span>الخصومات</span><span>'+fmtP(t.discount)+'</span></div>'
+    +'<div class="r"><span>الضريبة</span><span>'+fmtP(t.vat)+'</span></div>'
+    +'<div class="sep"></div>'
+    +'<div class="c small" style="font-weight:800;margin:2px 0">طرق الدفع</div>'
+    + shiftMethodRows(t)
+    + shiftMethodReturns(t)
+    +'<div class="tot r"><span>صافي الوردية</span><span>'+fmtP(t.net)+'</span></div>'
+    +'<div class="sep"></div>'
+    +'<div class="r"><span>تحصيلات نقدية من العملاء</span><span>'+fmtP(col.cash)+'</span></div>'
+    +'<div class="r"><span>تحصيلات '+esc(PM.label("card"))+' من العملاء</span><span>'+fmtP(col.card)+'</span></div>'
+    +'<div class="r"><span>تحصيلات '+esc(PM.label("wallet"))+' من العملاء</span><span>'+fmtP(col.wallet)+'</span></div>';
+  if(kind==="Z"){
+    body += '<div class="r"><span>العُهدة الافتتاحية</span><span>'+fmtP(sh.opening_float||0)+'</span></div>'
+      +'<div class="r"><span>النقدية المتوقعة</span><span>'+fmtP(extra.expected)+'</span></div>'
+      +'<div class="r"><span>النقدية المعدودة</span><span>'+fmtP(extra.counted)+'</span></div>'
+      +'<div class="tot r"><span>'+(extra.diff>=0?"زيادة":"عجز")+'</span><span>'+(extra.diff>=0?"+":"")+fmtP(extra.diff)+'</span></div>'
+      + (crossLine || '')
+      +'<div class="c small">تم تقفيل الوردية — التقرير نهائي</div>';
+  } else {
+    body += '<div class="r"><span>النقدية المتوقعة حتى الآن</span><span>'+fmtP((sh.opening_float||0)+cashLikeNet(t)+col.cash)+'</span></div>'
+      +'<div class="c small">الوردية لسه مفتوحة</div>';
+  }
+  body += '<div class="sep"></div><div class="c small">'+esc(store.name)+' — '+dateStr(new Date())+'</div></div>';
+  return body;
+}
+
+$("printXBtn").addEventListener("click", async function(){
+  if(!S.shift){ toast("مفيش وردية مفتوحة."); return; }
+  var html = await shiftReportHTML("X", null);
+  openPrintPreview("تقرير وردية", html, "receipt");
+});
+
+
+$("printZBtn").addEventListener("click", async function(){
+  if(!S.shift){ toast("مفيش وردية مفتوحة."); return; }
+  var list = await shiftSales();
+  var t = shiftTotals(list);
+  var col = await shiftCollections();
+  var expected = (S.shift.opening_float||0) + cashLikeNet(t) + col.cash;
+  $("zSummary").innerHTML = '<div class="stat-line"><span>صافي مبيعات الوردية</span><b>'+fmtP(t.net)+'</b></div>'
+    + PM.activeMethods().map(function(m){
+        var v = (t.netByKey && t.netByKey[m.id] != null) ? t.netByKey[m.id] : 0;
+        return '<div class="stat-line"><span>'+esc(m.name)+'</span><b>'+fmtP(v)+'</b></div>';
+      }).join("")
+    +'<div class="stat-line"><span>تحصيلات نقدية من العملاء</span><b>'+fmtP(col.cash)+'</b></div>'
+    +'<div class="stat-line"><span>العُهدة الافتتاحية</span><b>'+fmtP(S.shift.opening_float||0)+'</b></div>'
+    +'<div class="stat-line"><span>النقدية المتوقعة في الدرج</span><b>'+fmtP(expected)+'</b></div>';
+  $("zCounted").value = "";
+  $("zCalc").innerHTML = "";
+  $("zModal").classList.remove("hidden");
+  setTimeout(function(){ $("zCounted").focus(); },50);
+});
+
+
+$("zCounted").addEventListener("input", async function(){
+  var list = await shiftSales();
+  var t = shiftTotals(list);
+  var col = await shiftCollections();
+  var expected = (S.shift?S.shift.opening_float||0:0) + cashLikeNet(t) + col.cash;
+  var counted = parseMoney(this.value);
+  if(!this.value){ $("zCalc").innerHTML=""; return; }
+  var diff = counted - expected;
+  $("zCalc").innerHTML = '<div class="stat-line"><span>الفرق (زيادة / عجز)</span><b class="over-short '+(diff>=0?"pos":"neg")+'">'+(diff>=0?"+":"")+fmtP(diff)+'</b></div>';
+});
+
+
+$("zCancelBtn").addEventListener("click", function(){ $("zModal").classList.add("hidden"); });
+
+
+$("zConfirmBtn").addEventListener("click", async function(){
+  if(!S.shift){ return; }
+  /* تقرير Z نهائي: مينفعش يتقفل وفيه استبدال لسه ما اتزامنش — الصفوف المحلية وقتها تقديرية */
+  if(isCloud()){
+    var pendEx = (await dbAll("outbox")).filter(function(r){ return r.kind==="exchange"; });
+    if(pendEx.length){ toast("فيه استبدال لسه ما اتزامنش مع السيرفر. خلّي النت يرجع واستنى المزامنة تخلص، وبعدها اقفل الوردية — عشان التقرير يطلع بأرقامه الصح."); return; }
+  }
+  if(!$("zCounted").value){ toast("ادخل النقدية المعدودة."); return; }
+  var list = await shiftSales();
+  var t = shiftTotals(list);
+  var col = await shiftCollections();
+  var expected = (S.shift.opening_float||0) + cashLikeNet(t) + col.cash;
+  var counted = parseMoney($("zCounted").value);
+  var diff = counted - expected;
+  var sh = Object.assign({}, S.shift, {
+    status:"closed", closed_at:new Date().toISOString(), counted_cash:counted, expected_cash:expected,
+    over_short:diff, invoice_count:t.count, net_total:t.net, sales_total:t.salesTotal, ret_total:t.retTotal,
+    collections_cash:col.cash, collections_card:col.card, collections_wallet:col.wallet, cash_total:t.cash, card_total:t.card, visa_total:t.visa, wallet_total:t.wallet, credit_total:t.credit, closed_by:S.user.name
+  });
+  await idbTx(["shifts","audit","outbox"],"readwrite", function(tr){
+    tr.objectStore("shifts").put(sh);
+    auditRecord(tr, "shift", "إغلاق وردية — متوقع "+fmtPnum(expected)+" · معدود "+fmtPnum(counted)+" · فرق "+fmtPnum(diff), "shift:"+sh.id);
+    if(isCloud()) outboxPut(tr, "shift_close", sh, sh.id);
+  });
+  var html = await shiftReportHTML("Z", { expected:expected, counted:counted, diff:diff });
+  S.shift = null;
+  $("zModal").classList.add("hidden");
+  await loadShift(); renderShiftChip(); renderShiftBanner(); renderShift();
+  await refreshPending(); flushOutbox(true);
+  openPrintPreview("تقرير تقفيل وردية", html, "receipt");
+  toast("اتقفلت الوردية — "+(diff>=0?"زيادة ":"عجز ")+fmtP(Math.abs(diff)));
+});
+
+export { renderShiftChip, renderShiftBanner, shiftSales, shiftTotals, renderShift, shiftReportHTML };
