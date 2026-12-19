@@ -214,7 +214,7 @@ function renderSettings(){
   $("stLoyaltyEarn").value = ((st.loyalty_earn_per||0)/100);
   $("stLoyaltyValue").value = ((st.loyalty_point_value||0)/100);
   $("pinUserId").innerHTML = S.users.map(function(u){ return '<option value="'+esc(u.id)+'">'+esc(u.name)+' — '+(u.role==="manager"?"مدير":"كاشير")+'</option>'; }).join("");
-  if($("buildStamp")) $("buildStamp").innerHTML = 'إصدار <span class="ver">' + APP_VERSION + "</span>";
+  if($("buildStamp")) $("buildStamp").innerHTML = 'إصدار <span class="ver" dir="ltr">' + APP_VERSION + "</span>";
   $("sbStatus").innerHTML = isCloud() ? '<div class="notice ok">مربوط بـ '+esc(S.cfg.sb_url)+'</div>' : "";
   renderPrintPanel();
   renderBackupPanel();

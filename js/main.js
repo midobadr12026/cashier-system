@@ -55,7 +55,7 @@ function bootWatchdog(){
 async function boot(){
   bootWatchdog();
   try {
-    if($("buildStamp")) $("buildStamp").textContent = "إصدار " + APP_VERSION;
+    if($("buildStamp")) $("buildStamp").innerHTML = 'إصدار <span dir="ltr">' + APP_VERSION + "</span>";
     bootMark("فتح قاعدة البيانات");
     await openDB();
     bootMark("قراءة الإعدادات");
@@ -99,7 +99,7 @@ if(_br) _br.addEventListener("click", hardReload);
    في نسخة الملف الواحد (file://) بنسيبها — مفيش service worker من غير سيرفر. */
 if("serviceWorker" in navigator && location.protocol.indexOf("http") === 0 && !document.documentElement.hasAttribute("data-offline-build")){
   window.addEventListener("load", function(){
-    navigator.serviceWorker.register(new URL("sw.js", document.baseURI).href).catch(function(){ /* مش مشكلة: التطبيق شغال عادي */ });
+    navigator.serviceWorker.register(new URL("sw.js", document.baseURI).href, { updateViaCache: "none" }).then(function(r){ try{ r.update(); }catch(e){} }).catch(function(){ /* مش مشكلة: التطبيق شغال عادي */ });
     // نسخة جديدة من عامل الخدمة مسكت الصفحة: تحديث واحد عشان الملفات تبقى كلها من نفس الإصدار
     var hadCtl = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener("controllerchange", function(){

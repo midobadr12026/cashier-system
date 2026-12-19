@@ -1,6 +1,6 @@
 /* عامل الخدمة (service worker) — بيخلي الكاشير يفتح ويشتغل من غير نت بعد أول زيارة.
    أي تعديل في الملفات لازم معاه رفع رقم BUILD تحت عشان المتصفح ينزّل نسخة جديدة. */
-var BUILD = "2026-12-19.43";
+var BUILD = "2026-12-19.44";
 var CACHE = "pos-" + BUILD;
 var SCOPE = self.registration.scope;
 
@@ -74,7 +74,7 @@ self.addEventListener("fetch", function(e){
   // التنقل: الشبكة الأول (عشان أي نسخة جديدة تظهر فوراً)، ولو مفيش نت نرجع للكاش
   if(req.mode === "navigate"){
     e.respondWith(
-      fetch(req).then(function(res){
+      fetch(req, { cache: "no-cache" }).then(function(res){
         var copy = res.clone();
         caches.open(CACHE).then(function(c){ c.put(new URL("./index.html", SCOPE).href, copy); });
         return res;
@@ -90,7 +90,7 @@ self.addEventListener("fetch", function(e){
   // الملفات: الشبكة الأول (عشان أي تعديل يظهر من أول تحديث للصفحة)،
   // ولو النت بطيء أكتر من ٣٫٥ ثانية أو مقطوع بنرجع للكاش.
   var cached = caches.match(req, { ignoreSearch: true });
-  var net = fetch(req).then(function(res){
+  var net = fetch(req, { cache: "no-cache" }).then(function(res){
     if(res && res.status === 200){
       var copy = res.clone();
       caches.open(CACHE).then(function(c){ c.put(req, copy); });
