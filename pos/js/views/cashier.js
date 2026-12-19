@@ -1,13 +1,14 @@
 import { S } from "../config.js";
 import * as PM from "../paymethods.js";
-import { $, esc, fmtP, normAr, parseScaleBarcode, qtyLabel, toast } from "../util.js";
+import { $, esc, fmtP, normAr, parseScaleBarcode, prodThumb, qtyLabel, toast, unitLabel } from "../util.js";
 import { renderCart, setPayMethod, setSplitMode, updateChange } from "./cart.js";
 
 function renderCats(){
   var cats = ["الكل"];
   S.products.forEach(function(p){ if(p.category && cats.indexOf(p.category)<0) cats.push(p.category); });
   $("catChips").innerHTML = cats.map(function(c){
-    return '<button class="cat-chip'+(c===S.cat?" active":"")+'" data-cat="'+esc(c)+'">'+esc(c)+'</button>';
+    var n = c==="الكل" ? S.products.length : S.products.filter(function(p){ return p.category===c; }).length;
+    return '<button class="cat-chip'+(c===S.cat?" active":"")+'" data-cat="'+esc(c)+'">'+esc(c)+'<small class="cat-count">'+n+'</small></button>';
   }).join("");
   var bs = document.querySelectorAll(".cat-chip");
   for(var i=0;i<bs.length;i++){
@@ -36,9 +37,12 @@ function renderProducts(){
   $("prodGrid").innerHTML = list.map(function(p){
     var low = (p.stock_milli||0) <= (p.min_milli||0);
     var out = (p.stock_milli||0) <= 0;
-    return '<button class="prod'+(out?" out":"")+'" data-pid="'+esc(p.id)+'"><span class="pname">'+esc(p.name)+'</span>'
-      +'<span class="pstock'+(low?" low":"")+'">'+(out?"نفد من المخزون":"المخزون: "+qtyLabel(p.stock_milli||0, p.unit))+'</span>'
-      +'<span class="pprice">'+fmtP(p.sell_price)+'</span></button>';
+    var th = prodThumb(p.name);
+    return '<button class="prod'+(out?" out":"")+'" data-pid="'+esc(p.id)+'">'
+      +'<span class="pthumb" style="background:'+th.bg+'"><span class="pstock-badge'+(low?" low":"")+'">'+(out?"نفد":qtyLabel(p.stock_milli||0, p.unit))+'</span>'+esc(th.initial)+'</span>'
+      +'<span class="pname">'+esc(p.name)+'</span>'
+      +'<span class="punit">'+esc(unitLabel(p.unit))+'</span>'
+      +'<span class="prow"><span class="pprice">'+fmtP(p.sell_price)+'</span><span class="padd" aria-hidden="true">+</span></span></button>';
   }).join("");
   $("noProd").classList.toggle("hidden", list.length>0);
   var bs = document.querySelectorAll(".prod");

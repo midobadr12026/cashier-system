@@ -181,7 +181,15 @@ function focusBarcode(){
   }catch(err){}
 }
 
-export { focusBarcode, $, enc, fmtP, fmtPnum, fmtN, parseMoney, parseQty, qtyLabel, unitLabel, timeStr, dateStr, dateTimeStr, isoDay, esc, normAr, uid, toastTimer, toast, b64, unb64, hashSecret, makeHash, verifyHash, genModal, PAGE_SIZE, pageState, paintPaged };
+/* صورة رمزية للصنف: حرف أول + تدرّج ثابت من الاسم (نفس الصنف = نفس اللون) */
+var THUMB_GRADS=[["#f5a623","#ff7a59"],["#56ccf2","#2f80ed"],["#a8e063","#38a169"],["#eb5757","#c0392b"],["#f6d365","#d9a441"],["#a55eea","#6c3fc5"],["#26d0ce","#1a7f8c"],["#ffb347","#ff7b00"],["#43c6db","#1c7ed6"],["#fda085","#e2603f"]];
+function prodThumb(name){
+  var n=String(name||"؟").trim(), h=0;
+  for(var i=0;i<n.length;i++) h=(h*31+n.charCodeAt(i))>>>0;
+  var g=THUMB_GRADS[h%THUMB_GRADS.length];
+  return { initial:(n.charAt(0)||"؟"), bg:"linear-gradient(135deg,"+g[0]+","+g[1]+")" };
+}
+export { prodThumb, focusBarcode, $, enc, fmtP, fmtPnum, fmtN, parseMoney, parseQty, qtyLabel, unitLabel, timeStr, dateStr, dateTimeStr, isoDay, esc, normAr, uid, toastTimer, toast, b64, unb64, hashSecret, makeHash, verifyHash, genModal, PAGE_SIZE, pageState, paintPaged };
 
 
 /* ===================== باركود الميزان (EAN-13) ===================== */

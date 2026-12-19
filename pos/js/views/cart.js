@@ -8,7 +8,7 @@ import { linePromo, promoTotal } from "../promo.js";
 import { openPrintPreview, receiptHTML } from "../receipt.js";
 import { autoPrint } from "../print.js";
 import { switchView } from "../router.js";
-import { $, dateTimeStr, esc, fmtN, fmtP, fmtPnum, parseMoney, parseQty, qtyLabel, toast, uid, focusBarcode } from "../util.js";
+import { $, dateTimeStr, esc, fmtN, fmtP, fmtPnum, parseMoney, parseQty, qtyLabel, toast, uid, focusBarcode, prodThumb } from "../util.js";
 import { prodById, renderProducts } from "./cashier.js";
 import { renderReports } from "./reports.js";
 import { renderShiftBanner, renderShiftChip } from "./shift.js";
@@ -259,7 +259,8 @@ function renderCart(){
   box.innerHTML = S.cart.map(function(l,i){
     var kg = l.unit==="kg";
     var lp = linePromo(l);
-    return '<div class="cart-line"><div class="nm">'+esc(l.name)
+    var th = prodThumb(l.name);
+    return '<div class="cart-line"><span class="cthumb" style="background:'+th.bg+'">'+esc(th.initial)+'</span><div class="nm">'+esc(l.name)
       +'<span class="meta">'+fmtP(l.unit_price)+' × '+qtyLabel(l.milli,l.unit)+'</span>'
       + (lp.disc>0 ? '<span class="promo-tag">🎁 '+esc(lp.name)+' −'+fmtP(lp.disc)+'</span>' : '')
       + (l.override ? '<span class="promo-tag over">سعر معدّل</span>' : '')

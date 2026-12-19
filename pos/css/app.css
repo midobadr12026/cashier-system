@@ -783,3 +783,191 @@ tbody tr:hover{background:var(--green-soft)}
 @media (prefers-reduced-motion: reduce){
   .prod:hover{transform:none}
 }
+
+/* ============================================================
+   مرحلة ٣ — تنفيذ نموذج شاشة البيع المعتمد (2026-12-19)
+   شريط أيقونات رفيع + بحث كبير + كروت بصورة رمزية + سلة ٤٠٠
+   هوية النموذج: تيل #0b5563/#0e7c86 + كهرماني #f5a623
+   ============================================================ */
+:root{
+  --teal:#0b5563; --teal2:#0e7c86; --teal-soft:#e6f4f5;
+  --amber:#f5a623; --amber2:#ffbe45;
+  --grad-side:linear-gradient(180deg,#0b5563 0%,#083f49 100%);
+  --grad-pay:linear-gradient(135deg,#12a150,#0b7a4b);
+  --grad-amber:linear-gradient(135deg,#f5a623,#ffbe45);
+  --green:#0e7c86; --green-soft:#e6f4f5;
+  --bg:#f4f8f8; --surface2:#eef4f4; --line:#e3ecee; --ink:#16323a; --ink2:#5d7882;
+  --shadow:0 10px 30px rgba(11,85,99,.10);
+  --focus-ring:0 0 0 3px rgba(14,124,134,.35);
+}
+:root[data-theme="dark"]{
+  --teal-soft:#123a40; --green:#2bb3c4; --green-soft:#123a40;
+  --bg:#0a1416; --surface:#122126; --surface2:#182b31; --line:#24414a;
+  --ink:#eaf4f5; --ink2:#a9c2c8;
+  --shadow:0 10px 30px rgba(0,0,0,.45);
+  --focus-ring:0 0 0 3px rgba(43,179,196,.45);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --teal-soft:#123a40; --green:#2bb3c4; --green-soft:#123a40;
+    --bg:#0a1416; --surface:#122126; --surface2:#182b31; --line:#24414a;
+    --ink:#eaf4f5; --ink2:#a9c2c8;
+    --shadow:0 10px 30px rgba(0,0,0,.45);
+    --focus-ring:0 0 0 3px rgba(43,179,196,.45);
+  }
+}
+body{background:var(--bg)}
+.btn-green{background:var(--grad-pay)}
+.btn-orange{background:var(--grad-amber);color:#5b3a00}
+.chip.sub-ok{background:var(--teal-soft);color:var(--teal)}
+:root[data-theme="dark"] .chip.sub-ok{color:var(--green)}
+.kpi::before{background:linear-gradient(180deg,var(--teal2),var(--teal))}
+.kpi.orange::before{background:var(--grad-amber)}
+.kpi .num{color:var(--teal)}
+:root[data-theme="dark"] .kpi .num{color:var(--green)}
+
+/* ---- شريط الأيقونات الرفيع (ديسكتوب وتابلت) ---- */
+@media (min-width:761px){
+  .sidebar{width:84px;padding:16px 8px;align-items:center}
+  .sidebar .brand{justify-content:center;padding:2px 0 14px;border-bottom:none;margin-bottom:6px}
+  .sidebar .brand .mark{width:46px;height:46px;border-radius:14px;background:var(--grad-amber);box-shadow:0 8px 18px rgba(245,166,35,.45)}
+  .sidebar .brand .mark svg{stroke:#5b3a00}
+  .sidebar .brand .brand-txt{display:none}
+  .sidebar .build-stamp{font-size:8.5px;text-align:center;margin:0 0 10px;white-space:normal;line-height:1.5;color:#9fc6cc}
+  .sidebar #mainNav{width:100%}
+  .nav-btn{flex-direction:column;gap:4px;justify-content:center;text-align:center;
+    padding:9px 2px 7px;font-size:11px;line-height:1.5;border-radius:14px;min-height:58px;color:#cfe8eb}
+  .nav-btn svg{width:22px;height:22px}
+  .nav-btn:hover{background:rgba(255,255,255,.12);color:#fff}
+  .nav-btn.active{background:rgba(255,255,255,.16);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
+  .sidebar .foot{width:100%;border-top:1px solid rgba(255,255,255,.14);padding-top:10px}
+  .sidebar .foot .nav-btn{font-size:11px}
+  #logoutTopBtn{background:var(--grad-amber)!important;color:#5b3a00!important}
+  #footSub{display:none}
+  .main{padding:18px 22px 40px}
+  .topbar h2{font-size:24px;font-weight:900}
+}
+
+/* ---- شاشة البيع: بحث كبير + أقسام + شبكة ---- */
+#view-pos .pos-layout{grid-template-columns:minmax(0,1fr) 400px;gap:18px}
+#view-pos .pos-layout>div:first-child>.card{background:transparent;border:none;box-shadow:none;padding:0}
+.search-row{gap:12px;margin-bottom:6px}
+.search-row label{font-size:12.5px;color:var(--ink2)}
+.search-row input{height:56px;border-radius:16px;border:1.5px solid var(--line);
+  background:var(--surface);box-shadow:var(--shadow);font-size:16px;padding:0 18px}
+.search-row input:focus{border-color:var(--teal2);box-shadow:var(--focus-ring)}
+#camScanBtn{min-height:48px;border-radius:14px;font-weight:800}
+#shortcutHint{font-size:12.5px;margin:2px 2px 8px}
+.cat-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:6px 2px 12px;margin-bottom:4px}
+.cat-chips::-webkit-scrollbar{display:none}
+.cat-chip{flex:0 0 auto;background:var(--surface);border:1.5px solid var(--line);
+  border-radius:999px;padding:11px 20px;min-height:48px;font-size:15px;font-weight:800;box-shadow:none}
+.cat-chip .cat-count{color:var(--ink2);font-weight:600;font-size:12.5px;margin-inline-start:7px;direction:ltr;unicode-bidi:isolate}
+.cat-chip.active{background:linear-gradient(135deg,var(--teal2),var(--teal));color:#fff;border-color:transparent;box-shadow:0 10px 20px rgba(14,124,134,.35)}
+.cat-chip.active .cat-count{color:#bfe6ea}
+.prod-grid{grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:16px}
+.prod{background:var(--surface);border:2px solid transparent;border-radius:18px;padding:14px;
+  box-shadow:var(--shadow);min-height:0;gap:0;text-align:right}
+.prod::before{display:none}
+.prod:hover{border-color:var(--teal2);transform:translateY(-3px);box-shadow:var(--shadow)}
+.pthumb{height:86px;border-radius:14px;display:grid;place-items:center;position:relative;
+  font-size:30px;font-weight:800;color:rgba(255,255,255,.95);margin-bottom:12px;font-family:var(--font-head)}
+.pstock-badge{position:absolute;top:8px;inset-inline-start:8px;background:rgba(0,0,0,.35);color:#fff;
+  font-size:11px;padding:2px 9px;border-radius:999px;font-weight:700;direction:ltr;unicode-bidi:isolate}
+.pstock-badge.low{background:rgba(179,38,30,.85)}
+.prod .pname{font-size:16px;font-weight:800;margin-bottom:3px}
+.prod .punit{color:var(--ink2);font-size:12.5px;margin-bottom:12px}
+.prod .prow{display:flex;align-items:center;justify-content:space-between;margin-top:auto}
+.prod .pprice{background:var(--teal-soft);color:var(--teal);font-weight:900;border-radius:10px;
+  padding:6px 12px;font-size:15px;direction:ltr;unicode-bidi:isolate}
+:root[data-theme="dark"] .prod .pprice{color:var(--green)}
+.prod .padd{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;
+  background:var(--grad-amber);font-size:24px;font-weight:900;color:#5b3a00;
+  box-shadow:0 6px 14px rgba(245,166,35,.45);line-height:1}
+.pos-idle{border:2px dashed var(--line);background:var(--surface);border-radius:18px}
+
+/* ---- السلة ---- */
+.cart-card{background:var(--surface);border:1.5px solid var(--line);border-radius:20px;
+  box-shadow:-16px 0 40px rgba(11,85,99,.07);padding:18px 20px}
+.mode-toggle{background:var(--bg);border-radius:14px;padding:5px;gap:5px;margin-bottom:14px}
+.mode-toggle button{border-radius:10px;min-height:46px;font-size:14.5px;color:var(--ink2);background:transparent;border:none}
+.mode-toggle .on-sale{background:var(--teal);color:#fff;box-shadow:0 6px 14px rgba(11,85,99,.35)}
+body.returning .mode-toggle .on-sale{background:transparent;color:var(--ink2);border:none}
+body.returning .mode-toggle .on-return{background:var(--red);color:#fff}
+#salePane>h3,#returnPane>h3{font-size:20px;font-weight:900}
+.cart-tab{border-radius:13px;background:var(--bg)}
+.cart-tab.active{background:var(--teal-soft);border-color:var(--teal2);box-shadow:inset 0 0 0 1px var(--teal2)}
+.cart-lines{gap:12px}
+.cart-line{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:11px 12px;gap:11px}
+.cthumb{width:48px;height:48px;border-radius:13px;display:grid;place-items:center;flex:none;
+  color:#fff;font-weight:800;font-size:19px;font-family:var(--font-head)}
+.cart-line .nm{font-size:15px}
+.cart-line .meta{font-size:12.5px;direction:ltr;unicode-bidi:isolate;text-align:right}
+.qty-ctrl{background:var(--surface);border:1.5px solid var(--line);border-radius:999px;padding:3px;gap:3px}
+.qty-ctrl button{width:38px;height:38px;min-height:38px;border-radius:50%;border:none;
+  background:var(--teal-soft);color:var(--teal);font-size:18px;font-weight:900}
+:root[data-theme="dark"] .qty-ctrl button{color:var(--green)}
+.line-total{font-size:15px;font-weight:900;color:var(--ink);direction:ltr;unicode-bidi:isolate}
+.del-line{width:40px;min-height:40px}
+.totals{border-top:1.5px dashed var(--line);font-size:14.5px}
+.totals .grand{background:linear-gradient(135deg,var(--teal-soft),#fff3da);border:none;border-radius:16px;
+  padding:14px 16px;font-size:17px;color:var(--ink);align-items:center}
+.totals .grand span:last-child{font-size:29px;font-weight:900;color:var(--teal)}
+:root[data-theme="dark"] .totals .grand{background:linear-gradient(135deg,var(--teal-soft),#2b2110)}
+:root[data-theme="dark"] .totals .grand span:last-child{color:var(--green)}
+.panel-toggles{gap:10px}
+.toggle-btn{background:var(--bg);border:1.5px solid var(--line);border-radius:14px;min-height:52px;font-size:14px}
+.toggle-btn.open{background:var(--teal-soft);border-color:var(--teal2)}
+.pay-methods{grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:10px}
+.pay-btn{border:2px solid var(--line);background:var(--surface);border-radius:14px;min-height:54px;font-size:14.5px;font-weight:800}
+.pay-btn.active{background:var(--teal-soft);border-color:var(--teal2);color:var(--teal);box-shadow:none}
+:root[data-theme="dark"] .pay-btn.active{color:var(--green)}
+#checkoutBtn{height:66px;border-radius:18px;background:var(--grad-pay);font-size:20px;font-weight:900;
+  box-shadow:0 16px 30px rgba(18,161,80,.35)}
+
+/* ---- باقي الشاشات بنفس الهوية ---- */
+.card{border-radius:18px;box-shadow:var(--shadow)}
+.tab.active{background:linear-gradient(135deg,var(--teal2),var(--teal))}
+tbody tr:hover{background:var(--teal-soft)}
+.modal{border-radius:22px}
+.auth-logo .mark{background:linear-gradient(135deg,var(--teal2),var(--teal))}
+.user-btn.sel{background:var(--teal-soft);box-shadow:inset 0 0 0 2px var(--teal2)}
+.step-tag{background:var(--teal-soft);color:var(--teal)}
+:root[data-theme="dark"] .step-tag{color:var(--green)}
+.toast{background:var(--teal)}
+
+/* ---- تابلت ---- */
+@media (min-width:761px) and (max-width:1199px){
+  #view-pos .pos-layout{grid-template-columns:minmax(0,1fr) 340px;gap:14px}
+  .prod-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
+  .pthumb{height:72px}
+}
+
+/* ---- موبايل ---- */
+@media (max-width:760px){
+  #view-pos .pos-layout{grid-template-columns:minmax(0,1fr)}
+  .search-row{position:static;background:transparent;padding:0}
+  .search-row input{height:56px}
+  .prod-grid{grid-template-columns:1fr 1fr;gap:12px}
+  .prod{padding:12px;border-radius:18px}
+  .pthumb{height:72px;font-size:26px;margin-bottom:10px}
+  .prod .pname{font-size:15px}
+  .prod .padd{width:44px;height:44px}
+  .cart-card{padding:16px 14px}
+  .qty-ctrl button{width:42px;height:42px;min-height:42px}
+  .mobile-bar{background:linear-gradient(180deg,var(--teal),#083f49);box-shadow:0 -8px 26px rgba(8,63,73,.35)}
+  .mb-btn{color:#cfe8eb;min-height:58px;border-radius:14px}
+  .mb-btn.active{background:var(--grad-amber);color:#5b3a00;font-weight:900;box-shadow:0 8px 18px rgba(245,166,35,.42)}
+  .cart-bar{background:linear-gradient(135deg,var(--teal2),var(--teal));border-radius:20px;min-height:66px;
+    box-shadow:0 18px 36px rgba(11,85,99,.42);padding:14px 18px}
+  .cart-bar .cb-count{background:var(--amber);color:#5b3a00;min-width:32px;height:32px;border-radius:999px}
+  .cart-bar .cb-total{font-size:21px;font-weight:900}
+  .cart-bar .cb-go{font-weight:800}
+  .sidebar{background:var(--grad-side)}
+  .sidebar .nav-btn{flex-direction:row;justify-content:flex-start;font-size:15px;min-height:52px;padding:12px 14px}
+  .sidebar .brand .brand-txt{display:flex}
+  #checkoutBtn{height:66px}
+}
+@media (prefers-reduced-motion: reduce){
+  .prod:hover{transform:none}
+}
