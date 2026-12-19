@@ -202,12 +202,23 @@ function instanceId(){
 }
 
 /* بنسجّل إن الجهاز ده هو اللي شغّال على الماكينة — السيرفر بيرفض لو جهاز تاني شغّال عليها */
+/* دخلنا على ماكينة خلاص في الجلسة دي (نفس تحميل الصفحة): تبديل
+   المستخدم أو إعادة startSession ما يعرضش المنتقي تاني ولا يحظر —
+   الماكينة بتفضل زي ما هي والمطالبة بتنتقل لجلسة المستخدم الجديد
+   على نفس الجهاز بصمت. */
+var _machineEntered = false;
+function resetMachineEntry(){ _machineEntered = false; }
+
 async function claimRegister(){
   try{
     if(!isCloud() || !S.sbToken || !S.store) return null;
     return await sbRpc("pos_register_claim", {p_token:S.sbToken, p_register_id:String(S.store.register_id||"1"), p_device_id:deviceId(), p_instance_id:instanceId()});
   }catch(e){
     var _m = String((e&&e.message)||e);
+    /* مطالبة قديمة من نفس الجهاز (تاب تاني/جلسة قبل تبديل المستخدم):
+       ما تحظرش ولا تعرض منتقي — بنكمل على نفس الماكينة بصمت.
+       الحظر الحقيقي لجهاز تاني بس. */
+    if(/نافذة تانية على نفس الجهاز/.test(_m)) return { ok:true, same_device:true };
     /* الشبكة قطعت أو السيرفر ما ردّش: البيع بيكمل على الجهاز والصف بيتطاب في الطابور،
        والسيرفر هيقول رأيه وقت المزامنة. الرفض الحقيقي من السيرفر هو اللي بيوقف البيع. */
     if(isNetworkError(e) || /انتهت مهلة الاتصال/.test(_m)){ S.online = false; return null; }
@@ -259,7 +270,10 @@ function machinePickerModel(machines){
   return {
     rows: rows,
     preselect: firstFree ? firstFree.number : (mineOpen ? mineOpen.number : null),
-    direct: (rows.length === 1 && rows[0].status === "free") ? rows[0].number : null
+    /* مفتوحة على الجهاز ده أصلاً (نفس الجهاز/تبديل مستخدم): دخول صامت
+       من غير منتقي. ماكينة واحدة فاضية: دخول مباشر زي ما كان. */
+    direct: mineOpen ? mineOpen.number
+      : (rows.length === 1 && rows[0].status === "free") ? rows[0].number : null
   };
 }
 
@@ -269,6 +283,7 @@ async function enterMachine(number){
   if(!r || !r.number) throw new Error((r && (r.message || r.error)) || "مش قادر أربط الجهاز بالماكينة دي");
   var cl = await claimRegister();
   if(cl && cl.error) throw new Error(cl.error);
+  _machineEntered = true;
   return r;
 }
 
@@ -277,6 +292,13 @@ async function enterMachine(number){
    أوفلاين أو القائمة مش متاحة = بنكمل بالماكينة المحفوظة من غير حظر. */
 async function pickMachineAtEntry(){
   if(!isCloud() || !S.sbToken || !S.store) return null;
+  /* جلسة شغالة أصلاً (تبديل مستخدم على نفس الجهاز): نفس الماكينة،
+     مطالبة صامتة بتنقلها لجلسة المستخدم الجديد، من غير منتقي ولا حظر */
+  if(_machineEntered){
+    var clS = await withTimeout(claimRegister(), 6000).catch(function(){ return null; });
+    if(clS && clS.error && !/نافذة تانية على نفس الجهاز/.test(clS.error)) console.warn("[api:pickMachineAtEntry:reclaim]", clS.error);
+    return S.register || null;
+  }
   var machines = await withTimeout(machinesList(), 6000).catch(function(){ return null; });
   if(machines === null) return null; /* أوفلاين/تحديث القاعدة لسة: الماكينة المحفوظة تكمل */
   if(!machines.length){
@@ -383,6 +405,7 @@ async function showMachineBlocked(message){
     if(r && S.store) S.store.register_id = String(r.number);
     var cl = await claimRegister();
     if(cl && cl.error){ showMachineBlocked(cl.error); return; }
+    _machineEntered = true;
     ov.remove(); toast("الماكينة اتفتحت هنا خلاص"); renderAll();
   }
   ov.querySelector("#mbRetry").addEventListener("click", tryOpen);
@@ -782,13 +805,24 @@ async function loadProducts(){
       var rows = await sbRpc("pos_products", { p_token:S.sbToken });
       S.online = true;
       if(Array.isArray(rows)){
+        /* لو السيرفر لسه ما اتحدّثش (مفيش archived في الصف) ما نمسحش
+           أرشفة محلية لسه ما اتزامنتش */
+        var localById = {};
+        (await dbAll("products")).forEach(function(p){ localById[p.id] = p; });
         await idbTx(["products"],"readwrite", function(t){
-          rows.forEach(function(p){ t.objectStore("products").put(p); });
+          rows.forEach(function(p){
+            if(p.archived===undefined && localById[p.id] && localById[p.id].archived) p.archived = true;
+            t.objectStore("products").put(p);
+          });
         });
       }
     } catch(e){ S.online = false; }   /* أوفلاين أو السيرفر مش بيرد: نكمل بالكاش المحلي */
   }
-  S.products = (await dbAll("products")).filter(function(p){ return p.store_id===S.store.id && p.active!==false; });
+  var allProds = (await dbAll("products")).filter(function(p){ return p.store_id===S.store.id && p.active!==false; });
+  /* المؤرشف برّه S.products خالص: الكاشير والبحث والمخزون العادي
+     والتقارير ما يشوفوهوش، وبيظهر بس في قسم «الأصناف المؤرشفة» */
+  S.products = allProds.filter(function(p){ return !p.archived; });
+  S.archivedProducts = allProds.filter(function(p){ return !!p.archived; });
   await loadPromos();
 }
 
@@ -1102,4 +1136,4 @@ async function deviceBackupDaily(){
   }catch(e){ console.error("[api:deviceBackupDaily]", e); }
 }
 
-export { isNetworkError, sbConfigured, withTimeout, setApprovalPrompt, sbRpc, auditRecord, outboxPut, pendingCount, refreshPending, syncing, flushOutbox, restoreToken, isCloud, loadProducts, loadCustomers, loadPromos, loadPerms, loadShift, renderSyncPanel, loadBranches, switchBranch, deviceId, instanceId, deviceRegister, machinesList, chooseMachine, machinePickerModel, pickMachineAtEntry, showMachineBlocked, scopeLocalStore, claimRegister, ensureInvoiceBlock, blockLeft, snapshotNow, lastSnapshot, wipedCheck, exportDayCsv, exportFullJson, serverBackups, serverBackupGet, serverBackupRestore, deviceSnapshotTake, deviceSnapshots, deviceSnapshotGet, deviceBackupDaily };
+export { isNetworkError, sbConfigured, withTimeout, setApprovalPrompt, sbRpc, auditRecord, outboxPut, pendingCount, refreshPending, syncing, flushOutbox, restoreToken, isCloud, loadProducts, loadCustomers, loadPromos, loadPerms, loadShift, renderSyncPanel, loadBranches, switchBranch, deviceId, instanceId, deviceRegister, machinesList, chooseMachine, machinePickerModel, pickMachineAtEntry, resetMachineEntry, showMachineBlocked, scopeLocalStore, claimRegister, ensureInvoiceBlock, blockLeft, snapshotNow, lastSnapshot, wipedCheck, exportDayCsv, exportFullJson, serverBackups, serverBackupGet, serverBackupRestore, deviceSnapshotTake, deviceSnapshots, deviceSnapshotGet, deviceBackupDaily };

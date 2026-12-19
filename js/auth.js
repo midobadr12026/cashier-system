@@ -1,4 +1,4 @@
-import { deviceBackupDaily, pickMachineAtEntry, ensureInvoiceBlock, flushOutbox, isCloud, isNetworkError, loadBranches, loadCustomers, loadPerms, loadProducts, loadPromos, loadShift, refreshPending, sbRpc, scopeLocalStore, switchBranch } from "./api.js";
+import { deviceBackupDaily, pickMachineAtEntry, resetMachineEntry, ensureInvoiceBlock, flushOutbox, isCloud, isNetworkError, loadBranches, loadCustomers, loadPerms, loadProducts, loadPromos, loadShift, refreshPending, sbRpc, scopeLocalStore, switchBranch } from "./api.js";
 import { S, can } from "./config.js";
 import { dbAll, metaSet } from "./db.js";
 import { renderAll, switchView } from "./router.js";
@@ -141,6 +141,15 @@ function rememberUser(){
   writeRemember(r);
 }
 
+/* تحديث قايمة المستخدمين المحفوظة في «تذكرني» بعد إضافة/تشغيل/إيقاف
+   مستخدم، عشان تبديل المستخدم ما يقراش نسخة قديمة */
+function refreshRememberUsers(){
+  var r = readRemember();
+  if(!r) return;
+  r.users = (S.users||[]).map(function(u){ return { id:u.id, name:u.name, role:u.role }; });
+  writeRemember(r);
+}
+
 function rememberView(v){
   var r = readRemember();
   if(!r || !r.userId) return;
@@ -178,6 +187,7 @@ async function restoreRemember(){
 
 
 function doLogout(){
+  resetMachineEntry(); /* خروج كامل: الدخول الجاي يعرض المنتقي من جديد */
   // إلغاء الجلسة على السيرفر كمان، مش مسحها من الجهاز بس
   try { if(S.sbToken && isCloud()) sbRpc("pos_logout", { p_token:S.sbToken }).catch(function(e){ console.warn("[auth:doLogout:server-logout]", e); }); } catch(e){ console.warn("[auth:doLogout:server-logout-call]", e); }
   // قفل الجلسة بالكامل: المستخدم والصلاحيات والكاش والسلة، ومسح «تذكرني»
@@ -196,7 +206,37 @@ var _lb = $("logoutBtn"); if(_lb) _lb.addEventListener("click", doLogout);
 var _lt = $("logoutTopBtn"); if(_lt) _lt.addEventListener("click", doLogout);
 
 
-$("switchUserBtn").addEventListener("click", function(){
+/* قبل تبديل المستخدم بنحدّث القايمة: S.users بتتعبّى وقت دخول المحل
+   (أو من «تذكرني»)، فالمستخدم الجديد أو اللي اتشغّل بعد إيقاف ما كانش
+   بيظهر غير بعد دخول جديد. بنجيب من السيرفر لو متاح، ونكمّل بالمستخدمين
+   المحليين اللي مش على السيرفر، ولو السيرفر رفض/مفيش نت بنقرأ المحلي. */
+async function refreshUsersForSwitch(){
+  if(!S.store) return;
+  var local = [];
+  try{ local = (await dbAll("users")).filter(function(u){ return u.store_id===S.store.id; }); }catch(e){ /* نكمل باللي في الذاكرة */ }
+  var server = null;
+  if(isCloud() && S.sbToken && navigator.onLine){
+    try{
+      var rows = await sbRpc("pos_users_list", { p_token:S.sbToken });
+      if(Array.isArray(rows)) server = rows;
+    }catch(e){ /* صلاحية إدارة المستخدمين مش مع الكل — نكمل محلي */ }
+  }
+  if(server){
+    var serverIds = {};
+    server.forEach(function(u){ serverIds[u.id] = 1; });
+    S.users = server.filter(function(u){ return u.active; }).map(function(u){
+      return { id:u.id, store_id:S.store.id, name:u.name, role:u.role, active:true };
+    }).concat(local.filter(function(u){ return u.active!==false && !serverIds[u.id]; })
+      .map(function(u){ return { id:u.id, store_id:S.store.id, name:u.name, role:u.role, active:true }; }));
+  } else if(local.length){
+    S.users = local.filter(function(u){ return u.active!==false; })
+      .map(function(u){ return { id:u.id, store_id:S.store.id, name:u.name, role:u.role, active:true }; });
+  }
+  refreshRememberUsers();
+}
+
+$("switchUserBtn").addEventListener("click", async function(){
+  await refreshUsersForSwitch();
   S.user=null; S.cart=[]; S.managerUntil=0; $("app").classList.add("hidden"); openUserLogin();
 });
 
@@ -291,4 +331,4 @@ __registerApprovalPrompt(function(note, ops){
   });
 });
 
-export { doLogout, isManagerNow, startSession, pinCb, requireManager, setPinCancel, restoreRemember, rememberStore, rememberUser, rememberView, clearRemember };
+export { doLogout, isManagerNow, startSession, pinCb, requireManager, setPinCancel, restoreRemember, rememberStore, rememberUser, rememberView, refreshRememberUsers, refreshUsersForSwitch, clearRemember };

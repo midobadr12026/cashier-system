@@ -160,7 +160,8 @@ create table if not exists public.products (
   expiry_date date,
   active boolean not null default true,
   updated_at timestamp with time zone not null default now(),
-  category_id uuid
+  category_id uuid,
+  archived boolean not null default false
 );
 
 create table if not exists public.promotions (
@@ -2261,7 +2262,7 @@ begin
   perform set_config('app.store_id', v_store::text, true);
 
   insert into public.products (id, store_id, name, barcode, item_code, category, unit, carton_factor,
-                               buy_price, sell_price, stock_milli, min_milli, expiry_date, active, updated_at)
+                               buy_price, sell_price, stock_milli, min_milli, expiry_date, active, archived, updated_at)
   values (coalesce((p_payload->>'id')::uuid, gen_random_uuid()), v_store,
           p_payload->>'name', p_payload->>'barcode', nullif(p_payload->>'item_code',''),
           p_payload->>'category', coalesce(p_payload->>'unit','piece'),
@@ -2270,13 +2271,18 @@ begin
           coalesce((p_payload->>'sell_price')::bigint, 0),
           coalesce((p_payload->>'stock_milli')::bigint, 0),
           coalesce((p_payload->>'min_milli')::bigint, 0),
-          nullif(p_payload->>'expiry_date','')::date, true, now())
+          nullif(p_payload->>'expiry_date','')::date, true,
+          coalesce((p_payload->>'archived')::boolean, false), now())
   on conflict (id) do update
      set name = excluded.name, barcode = excluded.barcode, item_code = excluded.item_code,
          category = excluded.category, unit = excluded.unit, carton_factor = excluded.carton_factor,
          buy_price = excluded.buy_price, sell_price = excluded.sell_price,
          stock_milli = excluded.stock_milli, min_milli = excluded.min_milli,
-         expiry_date = excluded.expiry_date, active = true, updated_at = now()
+         expiry_date = excluded.expiry_date, active = true,
+         archived = case when p_payload ? 'archived'
+                         then coalesce((p_payload->>'archived')::boolean, public.products.archived)
+                         else public.products.archived end,
+         updated_at = now()
    where public.products.store_id = v_store;
 
   insert into public.audit_log(store_id, user_id, user_name, action, details, ref)

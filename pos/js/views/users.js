@@ -1,6 +1,7 @@
 import { isCloud, sbRpc } from "../api.js";
-import { requireManager } from "../auth.js";
+import { refreshRememberUsers, requireManager } from "../auth.js";
 import { S, can } from "../config.js";
+import { dbGet, dbPut } from "../db.js";
 import { $, esc, genModal, toast } from "../util.js";
 
 
@@ -21,6 +22,15 @@ async function loadUsers(){
     S.users = USERS.filter(function(u){ return u.active; }).map(function(u){
       return { id:u.id, store_id:S.store.id, name:u.name, role:u.role, active:true };
     });
+    /* والنسخة المحلية + «تذكرني» كمان، عشان تبديل المستخدم يلاقي
+       الجديد/اللي اتشغّل فوراً من غير دخول جديد (الـPIN المحلي يفضل) */
+    for(var i=0;i<USERS.length;i++){
+      var u = USERS[i];
+      var old = await dbGet("users", u.id);
+      var rec = Object.assign({}, old || {}, { id:u.id, store_id:S.store.id, name:u.name, role:u.role, active:!!u.active });
+      await dbPut("users", rec);
+    }
+    refreshRememberUsers();
   }
   return true;
 }

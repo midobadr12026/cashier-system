@@ -156,6 +156,7 @@ var INV_PAGE = 120;
    فوق الجدول + النوافذ برّه الشاشة أصلاً). */
 var INV_SECTIONS = [
   { id:"items", label:"الأصناف" },
+  { id:"archived", label:"الأصناف المؤرشفة" },
   { id:"cats",  label:"الأقسام" },
   { id:"tools", label:"الاستيراد والباركود" }
 ];
@@ -173,6 +174,7 @@ function ensureInventoryLayout(){
       nav._invWired = true;
       nav.addEventListener("click", function(e){
         var b = e.target.closest ? e.target.closest("[data-secbtn]") : null;
+        if(b && b.getAttribute("data-secbtn") === "archived") renderArchived();
         if(b && b.getAttribute("data-secbtn") === "cats"){
           renderCatTable();
           if(online()) loadCategories().then(function(){ renderCatTable(); fillCatSelect($("pfCat") ? $("pfCat").value || null : null); });
@@ -214,8 +216,9 @@ function invHost(secId){
 function invTab(which){
   var secs = ensureInventoryLayout();
   if(!secs) return;
-  secs.show(which === "cats" ? "cats" : which === "tools" ? "tools" : "items");
+  secs.show(which === "cats" ? "cats" : which === "tools" ? "tools" : which === "archived" ? "archived" : "items");
   if(which === "cats") renderCatTable();
+  if(which === "archived") renderArchived();
 }
 
 /* opts.light: إعادة رسم جدول الأصناف بس (بحث/عرض المزيد) من غير
@@ -261,7 +264,9 @@ function renderInventory(opts){
       +'<td><b>'+qtyLabel(p.stock_milli||0,p.unit)+'</b></td><td>'+qtyLabel(p.min_milli||0,p.unit)+'</td>'
       +'<td>'+st+'</td>'
       +'<td style="white-space:nowrap"><button class="btn-ghost btn-sm" data-edit="'+esc(p.id)+'">تعديل</button>'
-      +' <button class="btn-ghost btn-sm" data-label="'+esc(p.id)+'">باركود</button></td></tr>';
+      +' <button class="btn-ghost btn-sm" data-label="'+esc(p.id)+'">باركود</button>'
+      +((p.stock_milli||0)<=0 ? ' <button class="btn-ghost btn-sm" data-archive="'+esc(p.id)+'">أرشفة</button>' : '')
+      +'</td></tr>';
   }).join("") || '<tr><td colspan="9" class="empty-note">مفيش أصناف مطابقة.</td></tr>';
   if(all.length > list.length){
     var more = document.createElement("tr");
@@ -280,6 +285,64 @@ function renderInventory(opts){
     if(!p) return;
     printLabels([p], { w:40 }).catch(function(err){ toast("فشلت طباعة الباركود: "+(err.message||err)); });
   });
+  var ab = $("invBody").querySelectorAll("[data-archive]");
+  for(var k=0;k<ab.length;k++) ab[k].addEventListener("click", function(){ archiveProduct(this.getAttribute("data-archive"), true); });
+  renderArchived();
+}
+
+/* أرشفة صنف غير متاح (نافد): بيختفي من الكاشير والبحث والمخزون
+   العادي وبيروح قسم «الأصناف المؤرشفة»، والتاريخ والفواتير القديمة
+   زي ما هي. الاسترجاع بيرجّعه للمخزون. الاتنين برقم سر المدير. */
+function archiveProduct(id, archived){
+  var p = (archived ? S.products : (S.archivedProducts||[])).filter(function(x){ return x.id===id; })[0];
+  if(!p) return;
+  requireManager((archived ? "أرشفة صنف «" : "استرجاع صنف «") + p.name + "» — محتاج رقم سر المدير", function(){
+    if(!window.confirm(archived
+      ? "تأرشف «"+p.name+"»؟ هيختفي من الكاشير والمخزون ويروح «الأصناف المؤرشفة»، وتقدر تسترجعه من هناك في أي وقت."
+      : "تسترجع «"+p.name+"» من الأرشيف؟ هيرجع يظهر في المخزون والكاشير.")) return;
+    setProductArchived(p, archived);
+  }, true);
+}
+
+async function setProductArchived(p, archived){
+  var rec = Object.assign({}, p, { archived:!!archived, updated_at:new Date().toISOString() });
+  await dbPut("products", rec);
+  await idbTx(["audit","outbox"], "readwrite", function(t){
+    auditRecord(t, archived ? "product_archive" : "product_restore",
+      (archived ? "أرشفة صنف: " : "استرجاع صنف من الأرشيف: ") + rec.name, "product:"+rec.id);
+    if(isCloud()) outboxPut(t, "product", rec, rec.id);
+  });
+  await loadProducts();
+  renderInventory(); renderCats(); renderProducts();
+  await refreshPending(); flushOutbox(true);
+  toast(archived ? "اتأرشف الصنف: "+rec.name : "رجع الصنف من الأرشيف: "+rec.name);
+}
+
+function renderArchived(){
+  var host = invHost("archived");
+  if(!host) return;
+  var card = $("archivedPanel");
+  if(!card){
+    card = document.createElement("div");
+    card.className = "card"; card.id = "archivedPanel"; card.style.marginBottom = "16px";
+    host.appendChild(card);
+  }
+  var list = S.archivedProducts || [];
+  card.innerHTML = '<h3 style="margin-top:0">الأصناف المؤرشفة ('+fmtN(list.length)+')</h3>'
+    + '<p class="hint-line">أصناف اتأرشفت عشان مش متاحة — مش ظاهرة في الكاشير ولا البحث ولا المخزون العادي، وفواتيرها القديمة زي ما هي. «استرجاع» بيرجّع الصنف للمخزون.</p>'
+    + (list.length
+      ? '<div class="table-wrap"><table><thead><tr><th>الصنف</th><th>الباركود</th><th>الوحدة</th><th>سعر البيع</th><th>الكمية</th><th></th></tr></thead><tbody>'
+        + list.map(function(p){
+            return '<tr><td><b>'+esc(p.name)+'</b><br><span style="color:var(--ink2);font-size:12px">'+esc(p.category||"")+'</span></td>'
+              + '<td style="direction:ltr;text-align:right">'+esc(p.barcode)+'</td>'
+              + '<td>'+unitLabel(p.unit)+'</td><td>'+fmtP(p.sell_price)+'</td>'
+              + '<td>'+qtyLabel(p.stock_milli||0,p.unit)+'</td>'
+              + '<td style="white-space:nowrap"><button class="btn-ghost btn-sm" data-restore="'+esc(p.id)+'">استرجاع</button></td></tr>';
+          }).join("")
+        + '</tbody></table></div>'
+      : '<div class="empty-note">مفيش أصناف مؤرشفة.</div>');
+  var rb = card.querySelectorAll("[data-restore]");
+  for(var i=0;i<rb.length;i++) rb[i].addEventListener("click", function(){ archiveProduct(this.getAttribute("data-restore"), false); });
 }
 
 $("invSearch").addEventListener("input", function(){ window.__invShown = INV_PAGE; renderInventory({ light:true }); });
@@ -954,7 +1017,7 @@ async function quickPriceSaveGo(field){
   if(b2 && !b2._wired){ b2._wired = true; b2.addEventListener("click", function(){ quickPriceSave("sell"); }); }
 })();
 
-export { expiryState, renderInventory, openProdModal, loadCategories, renderCatTable, renderImportPanel, renderLabelPanel, openQuickCode };
+export { expiryState, renderInventory, renderArchived, openProdModal, loadCategories, renderCatTable, renderImportPanel, renderLabelPanel, openQuickCode };
 
 
 /* ===================== تكويد منتج (شاشة سريعة) =====================

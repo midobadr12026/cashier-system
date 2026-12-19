@@ -2,7 +2,7 @@
 /* ------------------------- الحالة ------------------------- */
 
 // رقم إصدار الكاشير — بيتغيّر مع كل نشرة، ولازم يطابق BUILD في sw.js
-var APP_VERSION = "2026-12-19.62";
+var APP_VERSION = "2026-12-19.63";
 
 var DEFAULT_CFG = {
   /* باركود الميزان: إعدادات جهاز محلية بتتحفظ مع cfg وبتتعدّل من الإعدادات */
@@ -21,6 +21,7 @@ var S = {
   user:null,
   users:[],
   products:[],
+  archivedProducts:[],
   shift:null,
   cart:[],
   ret:null,

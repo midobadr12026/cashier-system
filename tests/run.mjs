@@ -733,6 +733,54 @@ async function runSuite(root) {
       .every(f => f.includes('autocomplete="off"')), "every non-login form autocomplete=off");
   });
 
+  /* ----- build63: archive / audit EGP / user switch / machine session ----- */
+  const aud = loadFns(js("views", "audit.js"), ["auditDetailsEgp"]);
+  await test(L + "audit amounts shown in EGP not piasters", () => {
+    assert.deepEqual(aud.missing, []);
+    const f = aud.fns.auditDetailsEgp;
+    assert.ok(f("أمر شراء 135000 قرش").includes("جنيه"), "135000 piasters -> EGP");
+    assert.ok(!f("أمر شراء 135000 قرش").includes("135000"), "raw piasters gone");
+    assert.ok(!f("أمر شراء 135000 قرش").includes("قرش"), "no قرش label");
+    const both = f("تعديل أمر شراء 25000 -> 135000 قرش");
+    assert.ok(!both.includes("25000") && !both.includes("135000"), "both sides converted: " + both);
+    assert.equal(f("رفض أمر شراء رقم 3"), "رفض أمر شراء رقم 3", "no-amount text untouched");
+  });
+
+  await test(L + "archive unavailable products section + manager PIN + hidden from cashier list", () => {
+    const inv = fs.readFileSync(js("views", "inventory.js"), "utf8");
+    assert.ok(inv.includes('"archived", label:"الأصناف المؤرشفة"') || inv.includes('الأصناف المؤرشفة'), "archived section");
+    assert.ok(inv.includes("data-archive") && inv.includes("أرشفة"), "archive button");
+    assert.ok(inv.includes("(p.stock_milli||0)<=0"), "archive only for unavailable (out of stock)");
+    assert.ok(inv.includes("data-restore") && inv.includes("استرجاع"), "restore button");
+    assert.ok(inv.includes("requireManager(") && inv.includes("archiveProduct"), "manager PIN gate");
+    const api = fs.readFileSync(js("api.js"), "utf8");
+    assert.ok(api.includes("S.archivedProducts"), "archived split out of S.products");
+    assert.ok(api.includes("return !p.archived"), "cashier list excludes archived");
+  });
+
+  await test(L + "user switch refreshes list (new/reactivated appear immediately)", () => {
+    const auth = fs.readFileSync(js("auth.js"), "utf8");
+    assert.ok(auth.includes("refreshUsersForSwitch"), "switch refresh exists");
+    assert.ok(auth.includes("await refreshUsersForSwitch()"), "switch button refreshes first");
+    assert.ok(auth.includes("pos_users_list"), "refresh from server");
+    const usr = fs.readFileSync(js("views", "users.js"), "utf8");
+    assert.ok(usr.includes("refreshRememberUsers()"), "remember cache updated after user changes");
+  });
+
+  await test(L + "machine picker: same-device claim silent, no mid-session picker on user switch", () => {
+    const mp2 = loadFns(js("api.js"), ["machinePickerModel"], {});
+    const mine = mp2.fns.machinePickerModel([
+      { number: 1, name: "واحد", active: true, open_live: true, is_mine: true },
+      { number: 2, name: "اتنين", active: true, open_live: false, is_mine: false }]);
+    assert.equal(mine.direct, 1, "mine-open enters silently, no picker");
+    const api = fs.readFileSync(js("api.js"), "utf8");
+    assert.ok(api.includes("_machineEntered"), "entered flag");
+    assert.ok(api.includes("if(_machineEntered)"), "active session skips picker");
+    assert.ok(api.includes("same_device"), "same-device stale claim does not block");
+    const auth = fs.readFileSync(js("auth.js"), "utf8");
+    assert.ok(auth.includes("resetMachineEntry()"), "full logout resets, user switch does not");
+  });
+
 }
 
 for (const root of roots) await runSuite(root);
