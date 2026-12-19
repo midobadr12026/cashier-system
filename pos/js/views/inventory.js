@@ -1,4 +1,5 @@
 import { auditRecord, flushOutbox, isCloud, loadProducts, outboxPut, refreshPending, sbRpc } from "../api.js";
+import { requireManager } from "../auth.js";
 import { S } from "../config.js";
 import { dbGet, dbPut, idbTx } from "../db.js";
 import { $, csvCell, ensureSections, esc, fmtN, fmtP, fmtPnum, normAr, parseMoney, parseQty, qtyLabel, toast, uid, unitLabel } from "../util.js";
@@ -47,7 +48,14 @@ function renderCatTable(){
   for(var k=0;k<ds.length;k++) ds[k].addEventListener("click", function(){ deleteCategory(this.getAttribute("data-catdel")); });
 }
 
-async function renameCategory(id){
+/* تعديل/حذف أي حاجة موجودة برّه الكاشير برقم سر المدير الأول، حتى لو
+   اللي داخل مدير (force). الإضافة الجديدة بس من غير رقم سر. */
+function renameCategory(id){
+  var c = CATS.filter(function(x){ return x.id===id; })[0]; if(!c) return;
+  requireManager("تعديل اسم قسم «"+c.name+"» — محتاج رقم سر المدير", function(){ renameCategoryGo(id); }, true);
+}
+
+async function renameCategoryGo(id){
   var c = CATS.filter(function(x){ return x.id===id; })[0]; if(!c) return;
   var name = window.prompt("اسم القسم الجديد", c.name);
   if(name===null) return;
@@ -61,7 +69,12 @@ async function renameCategory(id){
   }catch(e){ toast(e.message||"مقدرناش نغيّر القسم"); }
 }
 
-async function deleteCategory(id){
+function deleteCategory(id){
+  var c = CATS.filter(function(x){ return x.id===id; })[0]; if(!c) return;
+  requireManager("حذف قسم «"+c.name+"» — محتاج رقم سر المدير", function(){ deleteCategoryGo(id); }, true);
+}
+
+async function deleteCategoryGo(id){
   var c = CATS.filter(function(x){ return x.id===id; })[0]; if(!c) return;
   if(!window.confirm("تمسح قسم «"+c.name+"»؟")) return;
   try{
@@ -295,7 +308,21 @@ $("pfUnit").addEventListener("change", function(){ applyUnitUI(this.value); });
 var _afterSaveAdd = null;
 var _skipCatCheck = false;
 
+/* فتح صنف موجود للتعديل برقم سر المدير الأول — وده بيغطي زرار «تعديل»
+   في الجدول، واختيار صنف من الاقتراحات جوه الفورم، و«افتح المنتج ده»
+   من التكويد لما الباركود يكون متسجل. الصنف الجديد (pid فاضي، ومنه
+   اللي بييجي من الكاشير بباركود مش موجود) بيفتح على طول من غير رقم سر،
+   والحفظ بعد الفتح مش بيطلب الرقم تاني. */
 function openProdModal(pid, opts){
+  var p = pid ? prodById(pid) : null;
+  if(p){
+    requireManager("تعديل صنف «"+p.name+"» — محتاج رقم سر المدير", function(){ openProdModalGo(pid, opts); }, true);
+    return;
+  }
+  openProdModalGo(pid, opts);
+}
+
+function openProdModalGo(pid, opts){
   var p = pid ? prodById(pid) : null;
   opts = opts || {};
   _afterSaveAdd = null;
@@ -717,7 +744,21 @@ async function impPreview(){
     + '</tbody></table>' + (res.ok.length > okShown.length ? '<div class="mini">… و'+fmtN(res.ok.length - okShown.length)+' صف كمان</div>' : '') + '</div>');
 }
 
-async function impRun(){
+/* الاستيراد اللي هيحدّث أصناف موجودة برقم سر المدير الأول. المعاينة
+   عارفة كل صف جديد ولا تحديث (existingId من مطابقة الباركود)، فالملف
+   اللي كله جديد بيستورد على طول من غير رقم سر زي أي إضافة. */
+function impRun(){
+  var res = IMP.res;
+  if(!res || !res.ok.length){ toast("اعمل معاينة الأول."); return; }
+  var updates = res.ok.filter(function(r){ return r.existingId; }).length;
+  if(updates){
+    requireManager("استيراد هيحدّث "+fmtN(updates)+" صنف موجود — محتاج رقم سر المدير", function(){ impRunGo(); }, true);
+    return;
+  }
+  impRunGo();
+}
+
+async function impRunGo(){
   var res = IMP.res;
   if(!res || !res.ok.length){ toast("اعمل معاينة الأول."); return; }
   var run = $("impRunBtn"); if(run) run.disabled = true;
@@ -868,8 +909,17 @@ function wireProdSuggest(){
   });
 }
 
-/* تعديل سعر واحد من غير ما تخرج من الشاشة — بيتحفظ على طول وبيتسجل في السجل */
-async function quickPriceSave(field){
+/* تعديل سعر واحد من غير ما تخرج من الشاشة — بيتحفظ على طول وبيتسجل في السجل.
+   ده حفظ فوري لصنف موجود، فبرقم سر المدير الأول قبل ما يطلب السعر الجديد. */
+function quickPriceSave(field){
+  var id = $("pfId").value;
+  if(!id) return toast("اختار صنف من القايمة الأول، وبعدها عدّل سعره.");
+  var p0 = prodById(id);
+  requireManager("تعديل "+(field === "buy" ? "سعر الشراء" : "سعر البيع")+(p0 ? " لصنف «"+p0.name+"»" : "")+" — محتاج رقم سر المدير",
+    function(){ quickPriceSaveGo(field).catch(function(e){ toast(e.message || "مقدرناش نعدّل السعر"); }); }, true);
+}
+
+async function quickPriceSaveGo(field){
   var id = $("pfId").value;
   if(!id) return toast("اختار صنف من القايمة الأول، وبعدها عدّل سعره.");
   var inp = $(field === "buy" ? "pfBuy" : "pfSell");
@@ -899,9 +949,9 @@ async function quickPriceSave(field){
 
 (function(){
   var b1 = document.getElementById("pfBuyEdit");
-  if(b1 && !b1._wired){ b1._wired = true; b1.addEventListener("click", function(){ quickPriceSave("buy").catch(function(e){ toast(e.message || "مقدرناش نعدّل السعر"); }); }); }
+  if(b1 && !b1._wired){ b1._wired = true; b1.addEventListener("click", function(){ quickPriceSave("buy"); }); }
   var b2 = document.getElementById("pfSellEdit");
-  if(b2 && !b2._wired){ b2._wired = true; b2.addEventListener("click", function(){ quickPriceSave("sell").catch(function(e){ toast(e.message || "مقدرناش نعدّل السعر"); }); }); }
+  if(b2 && !b2._wired){ b2._wired = true; b2.addEventListener("click", function(){ quickPriceSave("sell"); }); }
 })();
 
 export { expiryState, renderInventory, openProdModal, loadCategories, renderCatTable, renderImportPanel, renderLabelPanel, openQuickCode };

@@ -1,4 +1,5 @@
 import { isCloud, loadPromos, sbRpc } from "../api.js";
+import { requireManager } from "../auth.js";
 import { S, can } from "../config.js";
 import { $, esc, fmtN, fmtP, parseMoney, toast } from "../util.js";
 import { renderCart } from "./cart.js";
@@ -154,7 +155,18 @@ async function savePromo(){
 }
 
 
-async function togglePromo(id, on){
+/* تعديل/تفعيل/إيقاف/حذف عرض موجود برقم سر المدير الأول حتى لو اللي
+   داخل مدير؛ إنشاء عرض جديد من غير رقم سر، والحفظ بعد فتح التعديل
+   مش بيطلب الرقم تاني. */
+function togglePromo(id, on){
+  var p = (S.promos||[]).filter(function(x){ return x.id === id; })[0];
+  if(!p) return;
+  if(!online()) return toast("التعديل بتحتاج اتصال بالإنترنت.");
+  requireManager((on ? "تفعيل" : "إيقاف")+" عرض «"+p.name+"» — محتاج رقم سر المدير",
+    function(){ togglePromoGo(id, on); }, true);
+}
+
+async function togglePromoGo(id, on){
   var p = (S.promos||[]).filter(function(x){ return x.id === id; })[0];
   if(!p) return;
   if(!online()) return toast("التعديل بتحتاج اتصال بالإنترنت.");
@@ -170,7 +182,14 @@ async function togglePromo(id, on){
 }
 
 
-async function deletePromo(id){
+function deletePromo(id){
+  if(!online()) return toast("الحذف بتحتاج اتصال بالإنترنت.");
+  var p = (S.promos||[]).filter(function(x){ return x.id === id; })[0];
+  requireManager("حذف عرض"+(p ? " «"+p.name+"»" : "")+" — محتاج رقم سر المدير",
+    function(){ deletePromoGo(id); }, true);
+}
+
+async function deletePromoGo(id){
   if(!online()) return toast("الحذف بتحتاج اتصال بالإنترنت.");
   if(!confirm("تحذف العرض ده نهائيًا؟")) return;
   try{
@@ -210,7 +229,7 @@ function renderPromotions(){
     b.addEventListener("click", function(){
       var id = this.getAttribute("data-pedit");
       var p = (S.promos||[]).filter(function(x){ return x.id === id; })[0];
-      if(p) loadInto(p);
+      if(p) requireManager("تعديل عرض «"+p.name+"» — محتاج رقم سر المدير", function(){ loadInto(p); }, true);
     });
   });
   box.querySelectorAll("[data-ptoggle]").forEach(function(b){

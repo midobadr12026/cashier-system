@@ -1,4 +1,5 @@
 import { isCloud, sbRpc } from "../api.js";
+import { requireManager } from "../auth.js";
 import { S, can } from "../config.js";
 import { $, esc, toast } from "../util.js";
 
@@ -83,27 +84,33 @@ function renderRoles(){
   });
 
   document.querySelectorAll("[data-rsave]").forEach(function(b){
-    b.addEventListener("click", async function(){
+    b.addEventListener("click", function(){
       var rid = this.getAttribute("data-rsave");
       var name = (document.querySelector('.role-name[data-rid="'+rid+'"]')||{}).value || "";
       var perms = [];
       document.querySelectorAll('input[type=checkbox][data-role="'+rid+'"]').forEach(function(c){ if(c.checked) perms.push(c.getAttribute("data-perm")); });
-      try{
-        await sbRpc("pos_role_save", { p_token:S.sbToken, p_payload:{ id:rid, name:name.trim(), perms:perms } });
-        toast("اتحفظت صلاحيات "+name.trim());
-        await loadRoles(); renderRoles();
-      } catch(e){ toast("مقدرناش نحفظ: "+(e.message||e)); }
+      /* حفظ صلاحيات/اسم دور موجود = تعديل، بيحتاج رقم سر المدير حتى لو اللي داخل مدير */
+      requireManager("حفظ صلاحيات الدور — محتاج رقم سر المدير", async function(){
+        try{
+          await sbRpc("pos_role_save", { p_token:S.sbToken, p_payload:{ id:rid, name:name.trim(), perms:perms } });
+          toast("اتحفظت صلاحيات "+name.trim());
+          await loadRoles(); renderRoles();
+        } catch(e){ toast("مقدرناش نحفظ: "+(e.message||e)); }
+      }, true);
     });
   });
 
   document.querySelectorAll("[data-rdel]").forEach(function(b){
-    b.addEventListener("click", async function(){
-      if(!confirm("تحذف الدور ده؟")) return;
-      try{
-        await sbRpc("pos_role_delete", { p_token:S.sbToken, p_role_id:this.getAttribute("data-rdel") });
-        toast("اتحذف الدور");
-        await loadRoles(); renderRoles();
-      } catch(e){ toast("مقدرناش نحذف: "+(e.message||e)); }
+    b.addEventListener("click", function(){
+      var rid = this.getAttribute("data-rdel");
+      requireManager("حذف دور — محتاج رقم سر المدير", async function(){
+        if(!confirm("تحذف الدور ده؟")) return;
+        try{
+          await sbRpc("pos_role_delete", { p_token:S.sbToken, p_role_id:rid });
+          toast("اتحذف الدور");
+          await loadRoles(); renderRoles();
+        } catch(e){ toast("مقدرناش نحذف: "+(e.message||e)); }
+      }, true);
     });
   });
 }

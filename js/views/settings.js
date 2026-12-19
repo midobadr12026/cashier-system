@@ -1,5 +1,5 @@
 import { auditRecord, deviceId, deviceSnapshotGet, deviceSnapshotTake, deviceSnapshots, exportDayCsv, exportFullJson, flushOutbox, isCloud, lastSnapshot, loadCustomers, loadProducts, outboxPut, refreshPending, sbRpc, serverBackupGet, serverBackupRestore, serverBackups, snapshotNow } from "../api.js";
-import { requireManager } from "../auth.js";
+import { requireManager, setPinCancel } from "../auth.js";
 import { APP_VERSION, S } from "../config.js";
 import { dbAll, dbGet, dbPut, idbTx, metaSet } from "../db.js";
 import { vatBp, vatMode } from "../money.js";
@@ -18,6 +18,14 @@ import { renderShiftChip } from "./shift.js";
    الشاشة متقسمة أقسام بتنقّل فوق، وكل قسم باين لوحده عشان ما يبقاش
    نزول طويل. الكروت الثابتة في index.html بتتنقل لقسمها أول مرة،
    واللوحات اللي بتترسم بالجافاسكربت بتتحط في قسمها بـ settingsHost. */
+/* أي تعديل/حذف/تشغيل/إيقاف على حاجة موجودة بيحتاج رقم سر المدير الأول
+   (force) حتى لو اللي داخل مدير. الإضافة الجديدة بس من غير رقم سر.
+   onCancel بيرجّع الشاشة لحالتها لو المدير لغى إدخال الرقم. */
+function gateEdit(note, cb, onCancel){
+  if(onCancel) setPinCancel(onCancel);
+  requireManager(note, cb, true);
+}
+
 var SETTINGS_SECTIONS = [
   { id:"store",    label:"المحل والفاتورة" },
   { id:"pay",      label:"طرق الدفع" },
@@ -263,36 +271,45 @@ async function renderRegistersPanel(){
     addBtn.disabled = false;
   });
   el.querySelectorAll(".regSave").forEach(function(b){
-    b.addEventListener("click", async function(){
+    b.addEventListener("click", function(){
       var wrap = b.closest("[data-reg]"); if(!wrap) return;
       var nm = wrap.querySelector(".regName").value.trim();
+      var regId = wrap.getAttribute("data-reg");
       if(!nm){ toast("اكتب اسم الماكينة"); return; }
-      b.disabled = true;
-      try{ await sbRpc("pos_register_rename", { p_token:S.sbToken, p_register_id:wrap.getAttribute("data-reg"), p_name:nm }); toast("اتحفظ اسم الماكينة"); await renderRegistersPanel(); }
-      catch(e){ toast("مش قادر أحفظ: " + String((e&&e.message)||e)); }
-      b.disabled = false;
+      gateEdit("تعديل اسم ماكينة — محتاج رقم سر المدير", async function(){
+        b.disabled = true;
+        try{ await sbRpc("pos_register_rename", { p_token:S.sbToken, p_register_id:regId, p_name:nm }); toast("اتحفظ اسم الماكينة"); await renderRegistersPanel(); }
+        catch(e){ toast("مش قادر أحفظ: " + String((e&&e.message)||e)); }
+        b.disabled = false;
+      });
     });
   });
   el.querySelectorAll(".regRemove").forEach(function(b){
-    b.addEventListener("click", async function(){
+    b.addEventListener("click", function(){
       var wrap = b.closest("[data-reg]"); if(!wrap) return;
-      if(!confirm("تشيل الماكينة دي؟ لو ليها فواتير قديمة هتتوقف بس ومش هتتمسح، عشان التقارير والإيصالات القديمة تفضل سليمة.")) return;
-      b.disabled = true;
-      try{
-        var res = await sbRpc("pos_machine_remove", { p_token:S.sbToken, p_register_id:wrap.getAttribute("data-reg") });
-        toast(res && res.mode === "disabled" ? "الماكينة اتوقفت (ليها تاريخ فواتير فما اتمسحتش)" : "الماكينة اتشالت");
-        await renderRegistersPanel();
-      }catch(e){ toast("مش قادر أشيل: " + String((e&&e.message)||e)); }
-      b.disabled = false;
+      var regId = wrap.getAttribute("data-reg");
+      gateEdit("إزالة ماكينة — محتاج رقم سر المدير", async function(){
+        if(!confirm("تشيل الماكينة دي؟ لو ليها فواتير قديمة هتتوقف بس ومش هتتمسح، عشان التقارير والإيصالات القديمة تفضل سليمة.")) return;
+        b.disabled = true;
+        try{
+          var res = await sbRpc("pos_machine_remove", { p_token:S.sbToken, p_register_id:regId });
+          toast(res && res.mode === "disabled" ? "الماكينة اتوقفت (ليها تاريخ فواتير فما اتمسحتش)" : "الماكينة اتشالت");
+          await renderRegistersPanel();
+        }catch(e){ toast("مش قادر أشيل: " + String((e&&e.message)||e)); }
+        b.disabled = false;
+      });
     });
   });
   el.querySelectorAll(".regActivate").forEach(function(b){
-    b.addEventListener("click", async function(){
+    b.addEventListener("click", function(){
       var wrap = b.closest("[data-reg]"); if(!wrap) return;
-      b.disabled = true;
-      try{ await sbRpc("pos_machine_activate", { p_token:S.sbToken, p_register_id:wrap.getAttribute("data-reg") }); toast("الماكينة اشتغلت تاني"); await renderRegistersPanel(); }
-      catch(e){ toast("مش قادر أشغّل: " + String((e&&e.message)||e)); }
-      b.disabled = false;
+      var regId = wrap.getAttribute("data-reg");
+      gateEdit("تشغيل ماكينة تاني — محتاج رقم سر المدير", async function(){
+        b.disabled = true;
+        try{ await sbRpc("pos_machine_activate", { p_token:S.sbToken, p_register_id:regId }); toast("الماكينة اشتغلت تاني"); await renderRegistersPanel(); }
+        catch(e){ toast("مش قادر أشغّل: " + String((e&&e.message)||e)); }
+        b.disabled = false;
+      });
     });
   });
 }
@@ -370,9 +387,11 @@ function renderScalePanel(){
       toast("عدد أرقام كود الصنف مش مظبوط — لازم يفضل مكان للقيمة ورقم التحقق.");
       return;
     }
-    Object.assign(S.cfg, c);
-    await metaSet("cfg", S.cfg);
-    toast("اتحفظت إعدادات باركود الميزان.");
+    gateEdit("حفظ إعدادات الميزان — محتاج رقم سر المدير", async function(){
+      Object.assign(S.cfg, c);
+      await metaSet("cfg", S.cfg);
+      toast("اتحفظت إعدادات باركود الميزان.");
+    }, function(){ renderScalePanel(); });
   });
 }
 
@@ -437,10 +456,15 @@ function renderLogoPanel(){
     + (logo ? '<button type="button" class="btn-ghost btn-sm" id="logoRemoveBtn">حذف الشعار</button>' : '')
     + '</div>';
   host.appendChild(card);
-  $("logoFile").addEventListener("change", async function(){
+  $("logoFile").addEventListener("change", function(){
     var f = this.files && this.files[0];
     this.value = "";
     if(!f) return;
+    /* أول رفع شعار = إضافة من غير رقم سر، تغيير شعار موجود = تعديل برقم سر المدير */
+    if(logo) gateEdit("تغيير شعار المحل — محتاج رقم سر المدير", function(){ applyLogo(f); });
+    else applyLogo(f);
+  });
+  async function applyLogo(f){
     if(!/^image\//.test(f.type || "")){ toast("الملف ده مش صورة — اختار صورة الشعار."); return; }
     if(f.size > LOGO_MAX_INPUT){ toast("الصورة كبيرة أوي — اختار صورة أصغر من ٨ ميجا."); return; }
     var url = URL.createObjectURL(f);
@@ -461,12 +485,14 @@ function renderLogoPanel(){
     }finally{
       URL.revokeObjectURL(url);
     }
-  });
+  }
   var rm = $("logoRemoveBtn");
-  if(rm) rm.addEventListener("click", async function(){
-    await saveStoreRecord(Object.assign({}, S.store, { logo:"" }));
-    renderLogoPanel();
-    toast("اتحذف شعار المحل.");
+  if(rm) rm.addEventListener("click", function(){
+    gateEdit("حذف شعار المحل — محتاج رقم سر المدير", async function(){
+      await saveStoreRecord(Object.assign({}, S.store, { logo:"" }));
+      renderLogoPanel();
+      toast("اتحذف شعار المحل.");
+    });
   });
 }
 
@@ -498,18 +524,24 @@ function renderSettings(){
 }
 
 document.querySelectorAll(".tab[data-mode]").forEach(function(b){
-  b.addEventListener("click", async function(){
-    S.mode = this.getAttribute("data-mode");
-    await metaSet("mode", S.mode);
-    renderSettings(); await refreshPending();
-    if(S.mode==="supabase") flushOutbox(true);
+  b.addEventListener("click", function(){
+    var mode = this.getAttribute("data-mode");
+    if(mode === S.mode) return;
+    gateEdit("تغيير وضع التشغيل — محتاج رقم سر المدير", async function(){
+      S.mode = mode;
+      await metaSet("mode", S.mode);
+      renderSettings(); await refreshPending();
+      if(S.mode==="supabase") flushOutbox(true);
+    });
   });
 });
 
 
-$("saveSbBtn").addEventListener("click", async function(){
-  S.cfg.sb_url = $("sbUrl").value.trim();
-  S.cfg.sb_key = $("sbKey").value.trim();
+$("saveSbBtn").addEventListener("click", function(){
+  var sbUrl = $("sbUrl").value.trim(), sbKey = $("sbKey").value.trim();
+  gateEdit("حفظ إعدادات الاتصال — محتاج رقم سر المدير", async function(){
+  S.cfg.sb_url = sbUrl;
+  S.cfg.sb_key = sbKey;
   await metaSet("cfg", S.cfg);
   $("sbStatus").innerHTML = '<div class="notice">جاري اختبار الاتصال…</div>';
   try {
@@ -519,6 +551,7 @@ $("saveSbBtn").addEventListener("click", async function(){
   } catch(e){
     $("sbStatus").innerHTML = '<div class="notice bad">الاتصال فشل: '+esc(e.message||e)+'<br>اتأكد إنك نفّذت ملف supabase-schema.sql على المشروع، وإن الرابط والمفتاح صح.</div>';
   }
+  }, function(){ renderSettings(); });
 });
 
 
@@ -534,22 +567,26 @@ $("saveStoreBtn").addEventListener("click", async function(){
     loyalty_earn_per: Math.round((parseFloat($("stLoyaltyEarn").value)||0)*100),
     loyalty_point_value: Math.round((parseFloat($("stLoyaltyValue").value)||0)*100)
   });
-  await saveStoreRecord(rec);
-  toast("اتحفظت بيانات المحل.");
+  gateEdit("حفظ بيانات المحل والفاتورة — محتاج رقم سر المدير", async function(){
+    await saveStoreRecord(rec);
+    toast("اتحفظت بيانات المحل.");
+  }, function(){ renderSettings(); });
 });
 
 
-$("setPinBtn").addEventListener("click", async function(){
+$("setPinBtn").addEventListener("click", function(){
   var id = $("pinUserId").value, pin = $("pinNew").value.trim();
   if(!id) return;
   if(pin.length<4){ toast("الرقم السري لازم ٤ أرقام أو أكتر."); return; }
-  var rec = await dbGet("users", id);
-  if(!rec) return;
-  rec.pin = await makeHash(pin);
-  await dbPut("users", rec);
-  await idbTx(["audit"],"readwrite", function(t){ auditRecord(t,"login","تعيين رقم سري جديد للمستخدم "+rec.name,"user:"+rec.id); });
-  $("pinNew").value="";
-  toast("اتغير الرقم السري لـ "+rec.name);
+  gateEdit("تعيين رقم سري لمستخدم — محتاج رقم سر المدير", async function(){
+    var rec = await dbGet("users", id);
+    if(!rec) return;
+    rec.pin = await makeHash(pin);
+    await dbPut("users", rec);
+    await idbTx(["audit"],"readwrite", function(t){ auditRecord(t,"login","تعيين رقم سري جديد للمستخدم "+rec.name,"user:"+rec.id); });
+    $("pinNew").value="";
+    toast("اتغير الرقم السري لـ "+rec.name);
+  });
 });
 
 
@@ -569,7 +606,7 @@ $("addUserBtn").addEventListener("click", function(){
         toast("اتضاف المستخدم "+name);
         return true;
       }}]);
-  });
+  }, true);
 });
 
 
@@ -648,16 +685,19 @@ async function renderSupplierPayMethodsPanel(){
     catch(err){ toast("مقدرناش نحفظ: "+(err.message||err)); }
     draw();
   }
+  /* تعديل/حذف/تشغيل طريقة موجودة برقم سر المدير، والإضافة بس من غيره.
+     الإلغاء بيرسم اللوحة من القايمة المحفوظة فبيرجع الاسم/الترتيب زي ما كان. */
+  function gated(note, ms){ gateEdit(note, function(){ commit(ms); }, draw); }
   function move(i, dir){
     var ms = collect();
     var j = i + dir;
     if(j < 0 || j >= ms.length) return;
     var tmp = ms[i]; ms[i] = ms[j]; ms[j] = tmp;
-    commit(ms);
+    gated("ترتيب طرق دفع الموردين — محتاج رقم سر المدير", ms);
   }
   function bind(){
     card.querySelectorAll(".spm-name").forEach(function(inp){
-      inp.addEventListener("change", function(){ commit(collect()); });
+      inp.addEventListener("change", function(){ gated("تعديل اسم طريقة دفع موردين — محتاج رقم سر المدير", collect()); });
     });
     card.querySelectorAll("[data-spm-restore]").forEach(function(b){
       b.addEventListener("click", function(){
@@ -665,7 +705,7 @@ async function renderSupplierPayMethodsPanel(){
         var i = Number(this.getAttribute("data-spm-restore"));
         if(!ms[i]) return;
         ms[i].active = true;
-        commit(ms);
+        gated("تشغيل طريقة دفع موردين — محتاج رقم سر المدير", ms);
       });
     });
     card.querySelectorAll("[data-spm-drop]").forEach(function(b){
@@ -673,9 +713,11 @@ async function renderSupplierPayMethodsPanel(){
         var ms = SPM.list().map(function(m){ return { key:m.key, name:m.name, icon:m.icon, sort:m.sort, active:m.active }; });
         var i = Number(this.getAttribute("data-spm-drop"));
         if(!ms[i]) return;
-        if(!confirm("حذف طريقة دفع المورد «"+ms[i].name+"» نهائياً؟")) return;
-        ms.splice(i,1);
-        commit(ms);
+        gateEdit("حذف طريقة دفع موردين نهائياً — محتاج رقم سر المدير", function(){
+          if(!confirm("حذف طريقة دفع المورد «"+ms[i].name+"» نهائياً؟")){ draw(); return; }
+          ms.splice(i,1);
+          commit(ms);
+        }, draw);
       });
     });
     card.querySelectorAll(".spm-up").forEach(function(b){
@@ -693,14 +735,18 @@ async function renderSupplierPayMethodsPanel(){
         if(ms.filter(function(x){ return x.active !== false; }).length <= 1 && m.active !== false){
           return toast("لازم تفضل طريقة واحدة مفعّلة على الأقل.");
         }
-        if(!confirm("حذف طريقة دفع المورد «"+m.name+"»؟")) return;
-        ms.splice(i,1);
-        commit(ms);
+        gateEdit("حذف طريقة دفع موردين — محتاج رقم سر المدير", function(){
+          if(!confirm("حذف طريقة دفع المورد «"+m.name+"»؟")){ draw(); return; }
+          ms.splice(i,1);
+          commit(ms);
+        }, draw);
       });
     });
     var add = $("spmAdd");
     if(add) add.addEventListener("click", function(){
-      var ms = collect();
+      /* إضافة من غير رقم سر، ومن القايمة المحفوظة مش من خانات الشاشة
+         عشان أي تعديل لسه ما اتحفظش ما يعديش مع الإضافة */
+      var ms = SPM.list().map(function(m){ return { key:m.key, name:m.name, icon:m.icon, sort:m.sort, active:m.active }; });
       ms.push({ key:SPM.newKey(), name:"طريقة جديدة", icon:"•", sort:ms.length, active:true });
       commit(ms);
     });
@@ -778,68 +824,98 @@ async function renderPayMethodsPanel(){
     try{ renderCart(); }catch(e){}
     draw();
   }
+  /* collect بيعدّل عناصر القايمة نفسها، فبناخد نسخة من القيم قبل أي
+     تعديل عشان إلغاء رقم السر يرجّع الاسم والأعلام زي ما كانت بالظبط */
+  function snap(){
+    return PM.list().map(function(m){ return { m:m, name:m.name, is_cash:m.is_cash, is_credit:m.is_credit, active:m.active }; });
+  }
+  function gated(note, ms, before){
+    gateEdit(note, function(){ commit(ms); }, function(){
+      before.forEach(function(x){ x.m.name = x.name; x.m.is_cash = x.is_cash; x.m.is_credit = x.is_credit; x.m.active = x.active; });
+      draw();
+    });
+  }
   function bind(){
     card.querySelectorAll(".pm-name").forEach(function(inp){
-      inp.addEventListener("change", function(){ commit(collect()); });
+      inp.addEventListener("change", function(){
+        var before = snap();
+        gated("تعديل اسم طريقة دفع — محتاج رقم سر المدير", collect(), before);
+      });
     });
     card.querySelectorAll(".pm-cash").forEach(function(chk){
       chk.addEventListener("change", function(){
+        var before = snap();
         var ms = collect(), idx = Number(chk.getAttribute("data-i"));
         if(ms[idx] && chk.checked){ ms[idx].is_credit = false; var c2 = card.querySelector('.pm-credit[data-i="'+idx+'"]'); if(c2) c2.checked = false; }
-        commit(ms);
+        gated("تعديل «كاش في الدرج» لطريقة دفع — محتاج رقم سر المدير", ms, before);
       });
     });
     card.querySelectorAll(".pm-credit").forEach(function(chk){
       chk.addEventListener("change", function(){
+        var before = snap();
         var ms = collect(), idx = Number(chk.getAttribute("data-i"));
         if(ms[idx] && chk.checked){ ms[idx].is_cash = false; var c1 = card.querySelector('.pm-cash[data-i="'+idx+'"]'); if(c1) c1.checked = false; }
-        commit(ms);
+        gated("تعديل «آجل على العميل» لطريقة دفع — محتاج رقم سر المدير", ms, before);
       });
     });
     card.querySelectorAll(".pm-up").forEach(function(b){
       b.addEventListener("click", function(){
+        var before = snap();
         var ms = collect(), i = Number(b.getAttribute("data-i"));
-        if(i<=0) return; var t = ms[i-1]; ms[i-1] = ms[i]; ms[i] = t; commit(ms);
+        if(i<=0) return; var t = ms[i-1]; ms[i-1] = ms[i]; ms[i] = t;
+        gated("ترتيب طرق الدفع — محتاج رقم سر المدير", ms, before);
       });
     });
     card.querySelectorAll(".pm-down").forEach(function(b){
       b.addEventListener("click", function(){
+        var before = snap();
         var ms = collect(), i = Number(b.getAttribute("data-i"));
-        if(i>=ms.length-1) return; var t = ms[i+1]; ms[i+1] = ms[i]; ms[i] = t; commit(ms);
+        if(i>=ms.length-1) return; var t = ms[i+1]; ms[i+1] = ms[i]; ms[i] = t;
+        gated("ترتيب طرق الدفع — محتاج رقم سر المدير", ms, before);
       });
     });
     card.querySelectorAll("[data-pm-restore]").forEach(function(b){
       b.addEventListener("click", function(){
-        var ms = PM.list().slice(), i = Number(this.getAttribute("data-pm-restore"));
+        var before = snap();
+        var ms = PM.list().map(function(m){ return Object.assign({}, m); }), i = Number(this.getAttribute("data-pm-restore"));
         if(!ms[i]) return;
         ms[i].active = true;
-        commit(ms);
+        gated("تشغيل طريقة دفع — محتاج رقم سر المدير", ms, before);
       });
     });
     card.querySelectorAll("[data-pm-drop]").forEach(function(b){
       b.addEventListener("click", function(){
-        var ms = PM.list().slice(), i = Number(this.getAttribute("data-pm-drop"));
+        var before = snap();
+        var ms = PM.list().map(function(m){ return Object.assign({}, m); }), i = Number(this.getAttribute("data-pm-drop"));
         if(!ms[i]) return;
-        if(!confirm("حذف طريقة الدفع «"+ms[i].name+"» نهائياً؟ الفواتير القديمة هتفضل باسمها في السجل.")) return;
-        ms.splice(i,1);
-        commit(ms);
+        gateEdit("حذف طريقة دفع نهائياً — محتاج رقم سر المدير", function(){
+          if(!confirm("حذف طريقة الدفع «"+ms[i].name+"» نهائياً؟ الفواتير القديمة هتفضل باسمها في السجل.")){ draw(); return; }
+          ms.splice(i,1);
+          commit(ms);
+        }, function(){ draw(); });
       });
     });
     card.querySelectorAll(".pm-del").forEach(function(b){
       b.addEventListener("click", function(){
+        var before = snap();
         var ms = collect(), i = Number(b.getAttribute("data-i"));
         var m = ms[i]; if(!m) return;
         if(ms.length<=1){ toast("لازم طريقة دفع واحدة على الأقل."); return; }
-        var used = false;
-        try{ used = (S.cart||[]).some(function(){ return false; }); }catch(e){}
-        if(!confirm("حذف طريقة الدفع «"+m.name+"»؟ الفواتير القديمة مش هتتأثر.")) return;
-        ms.splice(i,1);
-        commit(ms);
+        gateEdit("حذف طريقة دفع — محتاج رقم سر المدير", function(){
+          if(!confirm("حذف طريقة الدفع «"+m.name+"»؟ الفواتير القديمة مش هتتأثر.")){ draw(); return; }
+          ms.splice(i,1);
+          commit(ms);
+        }, function(){
+          before.forEach(function(x){ x.m.name = x.name; x.m.is_cash = x.is_cash; x.m.is_credit = x.is_credit; x.m.active = x.active; });
+          draw();
+        });
       });
     });
     var add = $("pmAdd");
     if(add) add.addEventListener("click", function(){
-      var ms = collect();
+      /* إضافة من غير رقم سر، ومن القايمة المحفوظة مش من خانات الشاشة
+         عشان أي تعديل لسه ما اتحفظش ما يعديش مع الإضافة */
+      var ms = PM.list().map(function(m){ return Object.assign({}, m); });
       ms.push({ id:PM.newMethodId(), name:"طريقة جديدة", icon:"•", bucket:"visa", active:true });
       commit(ms);
     });

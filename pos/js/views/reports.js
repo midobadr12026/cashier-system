@@ -620,6 +620,11 @@ async function deleteSale(id){
       return toast("الفاتورة رقم "+fmtN(s.invoice_no)+" تابعة لوردية مقفولة — مينفعش تتحذف. المدير يقدر يلغيها بدل كده.");
     }
   }
+  /* حذف فاتورة برقم سر المدير الأول حتى لو اللي داخل مدير (زي الإلغاء) */
+  requireManager("حذف فاتورة رقم "+fmtN(s.invoice_no)+" — محتاج رقم سر المدير", function(){ deleteSaleGo(s); }, true);
+}
+
+async function deleteSaleGo(s){
   var reason = window.prompt("سبب حذف الفاتورة رقم "+fmtN(s.invoice_no)+"؟", "");
   if(reason===null) return;
   reason = String(reason).trim();
@@ -654,6 +659,12 @@ async function restoreSale(id){
     return !p || (p.stock_milli||0) < it.milli*it.factor;
   });
   if(short.length) return toast("المخزون مش كافي لاسترجاع الفاتورة: "+short.map(function(x){ return x.name; }).join("، "));
+  /* استرجاع فاتورة محذوفة برقم سر المدير الأول حتى لو اللي داخل مدير */
+  requireManager("استرجاع فاتورة رقم "+fmtN(s.invoice_no)+" من سلة المحذوفات — محتاج رقم سر المدير",
+    function(){ restoreSaleGo(s, items); }, true);
+}
+
+async function restoreSaleGo(s, items){
   try{
     await idbTx(["products","sales","audit","outbox"],"readwrite", async function(t){
       for(var i=0;i<items.length;i++){

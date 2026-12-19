@@ -573,6 +573,46 @@ async function runSuite(root) {
     assert.ok(css.includes(".receipt-v2 .store-logo"), "logo centered with fixed height for raster measure");
   });
 
+  await test(L + "manager PIN gate: edit/delete/toggle in settings+users+roles, adds ungated", () => {
+    const st = fs.readFileSync(js("views", "settings.js"), "utf8");
+    const usr = fs.readFileSync(js("views", "users.js"), "utf8");
+    const rol = fs.readFileSync(js("views", "roles.js"), "utf8");
+    // forced PIN even when the signed-in user is the manager
+    assert.ok(st.includes("requireManager(note, cb, true)"), "settings gateEdit forces PIN");
+    assert.ok(usr.includes("}, true);") && rol.includes("}, true);"), "users+roles force PIN");
+    for (const note of ["تعديل مستخدم", "تصفير الرقم السري", "إيقاف مستخدم", "حذف مستخدم"])
+      assert.ok(usr.includes(note), "users gated: " + note);
+    for (const note of ["حفظ صلاحيات الدور", "حذف دور"])
+      assert.ok(rol.includes(note), "roles gated: " + note);
+    for (const note of ["حفظ بيانات المحل والفاتورة", "تغيير شعار المحل", "حذف شعار المحل",
+      "تعديل اسم طريقة دفع", "كاش في الدرج", "آجل على العميل", "ترتيب طرق الدفع",
+      "تشغيل طريقة دفع", "حذف طريقة دفع", "تعديل اسم طريقة دفع موردين",
+      "ترتيب طرق دفع الموردين", "تشغيل طريقة دفع موردين", "حذف طريقة دفع موردين",
+      "تعديل اسم ماكينة", "إزالة ماكينة", "تشغيل ماكينة تاني", "حفظ إعدادات الميزان",
+      "تغيير وضع التشغيل", "حفظ إعدادات الاتصال", "تعيين رقم سري لمستخدم"])
+      assert.ok(st.includes(note), "settings gated: " + note);
+    // adds stay ungated and build from the saved list, not unsaved DOM edits
+    assert.ok(st.includes("PM.list().map(function(m){ return Object.assign({}, m); })"), "pm add from saved list");
+    assert.ok(!rol.includes('requireManager("إضافة دور'), "add role ungated");
+    assert.ok(!usr.includes('requireManager("إضافة مستخدم'), "add user form ungated (settings add-user keeps its gate)");
+  });
+
+  await test(L + "manager PIN gate: printer settings save forced, printing ungated", () => {
+    const pr = fs.readFileSync(js("print.js"), "utf8");
+    assert.ok(pr.includes('import { requireManager } from "./auth.js";'), "print imports requireManager");
+    const gateAt = pr.indexOf('requireManager("حفظ إعدادات الطباعة — محتاج رقم سر المدير"');
+    assert.ok(gateAt > -1, "printer save gated with note");
+    const gate = pr.slice(gateAt);
+    // forced PIN (true) even when the signed-in user is the manager,
+    // and the save itself runs inside the PIN callback
+    assert.ok(gate.includes("}, true);"), "printer save forces PIN");
+    assert.ok(gate.indexOf("savePrintCfg(next)") > -1
+      && gate.indexOf("savePrintCfg(next)") < gate.indexOf("}, true);"), "save runs inside PIN callback");
+    // actual printing (test print / invoice) stays ungated:
+    // the settings save is the only requireManager call in print.js
+    assert.equal((pr.match(/requireManager\(/g) || []).length, 1, "only printer-settings save is gated");
+  });
+
   await test(L + "build60 sections: inventory/reports/stock/purchases + users delete + roles compact", () => {
     const util = fs.readFileSync(js("util.js"), "utf8");
     assert.ok(util.includes("export function ensureSections"), "shared sections helper");
@@ -609,6 +649,88 @@ async function runSuite(root) {
     assert.ok(!mobile.includes("overflow-wrap:anywhere"), "anywhere wrap removed on mobile tables");
     const main = fs.readFileSync(js("main.js"), "utf8");
     assert.ok(main.includes('setAttribute("data-label"'), "td labelled from th text");
+  });
+
+  await test(L + "po edit/delete: stock delta math + actions per status + PIN gate", () => {
+    const pur = loadFns(js("views", "purchases.js"), ["poLineNeed", "poStockDeltas"]);
+    assert.deepEqual(pur.missing, [], "delta helpers present");
+    const { poLineNeed, poStockDeltas } = pur.fns;
+    assert.equal(poLineNeed({ milli: 2000, factor: 12 }), 24000, "carton factor applied");
+    assert.equal(poLineNeed({ milli: 1500 }), 1500, "factor defaults to 1");
+    /* qty up on one, product removed, product added, cost-only change */
+    const d = poStockDeltas(
+      [{ product_id: "a", name: "A", milli: 10000, factor: 1, unit_cost: 500 },
+       { product_id: "b", name: "B", milli: 2000, factor: 12, unit_cost: 6000 },
+       { product_id: "c", name: "C", milli: 3000, factor: 1, unit_cost: 100 }],
+      [{ product_id: "a", name: "A", milli: 12000, factor: 1, expected_cost: 500 },
+       { product_id: "c", name: "C", milli: 3000, factor: 1, expected_cost: 150 },
+       { product_id: "d", name: "D", milli: 1000, factor: 6, expected_cost: 3000 }]);
+    assert.equal(d.deltas.a.delta, 2000, "increase is +delta only");
+    assert.equal(d.deltas.b.delta, -24000, "removed line reverses milli*factor");
+    assert.equal(d.deltas.c.delta, 0, "cost-only change: no stock delta");
+    assert.equal(d.deltas.d.delta, 6000, "added line applies milli*factor");
+    assert.equal(d.changed, 3, "changed counts qty changes only");
+    assert.equal(d.oldTotal, 5000 + 12000 + 300, "old total from unit_cost");
+    assert.equal(d.newTotal, 6000 + 450 + 3000, "new total from expected_cost");
+    /* duplicate lines for one product aggregate; identical edit = zero delta */
+    const same = poStockDeltas(
+      [{ product_id: "a", milli: 1000, factor: 1, unit_cost: 100 },
+       { product_id: "a", milli: 2000, factor: 1, unit_cost: 100 }],
+      [{ product_id: "a", milli: 3000, factor: 1, expected_cost: 100 }]);
+    assert.equal(same.deltas.a.delta, 0, "duplicates aggregate to zero");
+    assert.equal(same.changed, 0);
+    const src = fs.readFileSync(js("views", "purchases.js"), "utf8");
+    for (const rpc of ["pos_po_reject", "pos_po_delete", "pos_po_edit_received"])
+      assert.ok(src.includes(rpc), rpc + " wired");
+    assert.ok(src.includes("مرفوض/ملغي"), "cancelled badge");
+    assert.equal((src.match(/requireManager\(/g) || []).length, 3,
+      "edit/reject/delete PIN-gated (receive is not)");
+    assert.equal((src.match(/\}, true\);/g) || []).length, 3, "force=true always asks");
+    assert.ok(src.includes("لسه مش مفعّل على السيرفر"), "missing-RPC toast");
+    assert.ok(src.includes("poEditCancel"), "cancel-edit affordance");
+  });
+
+  await test(L + "no Chrome save-password card on search/PIN fields", () => {
+    const main = fs.readFileSync(js("main.js"), "utf8");
+    assert.ok(main.includes("MutationObserver"), "guard watches JS-rendered inputs");
+    assert.ok(main.includes('closest("#storeForm")'), "guard skips real store login");
+    assert.ok(main.includes('"one-time-code"'), "PIN/password outside login = one-time-code");
+    assert.ok(main.includes("data-lpignore") && main.includes("data-1p-ignore")
+      && main.includes('data-form-type'), "search inputs ignore password managers");
+    assert.ok(main.includes("armReadonly"), "search readonly-until-focus");
+    const idxPath = path.join(root.dir, "index.html");
+    if (!fs.existsSync(idxPath)) return; // cashier-system root has no index.html (pos/ does)
+    const html = fs.readFileSync(idxPath, "utf8");
+    const tagOf = (id) => {
+      const m = html.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'));
+      assert.ok(m, id + " present");
+      return m[0];
+    };
+    // real store login untouched: the only username/current-password pair
+    assert.ok(tagOf("storeCode").includes('autocomplete="username"'), "storeCode username kept");
+    assert.ok(tagOf("storePass").includes('autocomplete="current-password"'), "storePass current-password kept");
+    assert.equal((html.match(/autocomplete="username"/g) || []).length, 1, "one username field only");
+    assert.equal((html.match(/autocomplete="current-password"/g) || []).length, 1, "one current-password only");
+    assert.ok(html.includes('<form id="storeForm">'), "store login form has no autocomplete=off");
+    // inventory search (owner screenshot) cannot trigger credential autofill
+    const inv = tagOf("invSearch");
+    for (const a of ['type="search"', 'name="q-invsearch"', 'autocomplete="off"',
+      'autocorrect="off"', 'autocapitalize="off"', 'spellcheck="false"',
+      'data-lpignore="true"', "data-1p-ignore", 'data-form-type="other"'])
+      assert.ok(inv.includes(a), "invSearch " + a);
+    for (const id of ["searchInput","exSearch","stkSearch","trSearch","supSearch","poSearch","dirSearch"]) {
+      const t = tagOf(id);
+      assert.ok(t.includes('type="search"') && t.includes('autocomplete="off"')
+        && t.includes('name="q-'), id + " is a non-credential search box");
+    }
+    assert.ok(tagOf("barcodeInput").includes('autocomplete="off"'), "barcode autocomplete off");
+    for (const id of ["mgrPin","userPin","uPin","pinNew","suMgrPin","suCashPin"])
+      assert.ok(tagOf(id).includes('autocomplete="one-time-code"'), id + " one-time-code");
+    for (const id of ["suPass","suPass2","recPass","recPass2"])
+      assert.ok(tagOf(id).includes('autocomplete="new-password"'), id + " new-password (really setting)");
+    const forms = html.match(/<form[^>]*>/g) || [];
+    assert.ok(forms.filter(f => !f.includes('id="storeForm"'))
+      .every(f => f.includes('autocomplete="off"')), "every non-login form autocomplete=off");
   });
 
 }

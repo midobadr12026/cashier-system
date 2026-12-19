@@ -1,4 +1,5 @@
 import { S } from "./config.js";
+import { requireManager } from "./auth.js";
 import { isCloud, sbRpc } from "./api.js";
 import { metaGet, metaSet } from "./db.js";
 import { $, esc, genModal, toast } from "./util.js";
@@ -406,10 +407,16 @@ async function renderPrintPanel(){
   host.appendChild(card);
   $("prMode").value = c.mode; $("prPaper").value = String(c.paper);
   $("prName").value = c.name || ""; $("prAuto").value = c.auto ? "1" : "0";
-  $("prSaveBtn").addEventListener("click", async function(){
-    await savePrintCfg({ mode:$("prMode").value, paper:parseInt($("prPaper").value, 10) || 80, name:$("prName").value.trim(), auto:$("prAuto").value === "1" });
-    toast("اتحفظت إعدادات الطباعة.");
-    renderPrintPanel();
+  /* حفظ إعدادات الطباعة تعديل على إعدادات موجودة بره شاشة الكاشير:
+     رقم سر المدير (force) حتى لو اللي داخل مدير. الطباعة نفسها
+     (تجريبية أو فاتورة) من غير رقم سر. */
+  $("prSaveBtn").addEventListener("click", function(){
+    var next = { mode:$("prMode").value, paper:parseInt($("prPaper").value, 10) || 80, name:$("prName").value.trim(), auto:$("prAuto").value === "1" };
+    requireManager("حفظ إعدادات الطباعة — محتاج رقم سر المدير", async function(){
+      await savePrintCfg(next);
+      toast("اتحفظت إعدادات الطباعة.");
+      renderPrintPanel();
+    }, true);
   });
   $("prGuideBtn").addEventListener("click", openGuide);
   $("prConnectBtn").addEventListener("click", async function(){

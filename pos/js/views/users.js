@@ -1,4 +1,5 @@
 import { isCloud, sbRpc } from "../api.js";
+import { requireManager } from "../auth.js";
 import { S, can } from "../config.js";
 import { $, esc, genModal, toast } from "../util.js";
 
@@ -95,16 +96,23 @@ function renderUsers(){
 
   var bs = document.querySelectorAll("[data-uedit],[data-upin],[data-utog],[data-udel]");
   for(var i=0;i<bs.length;i++){
-    bs[i].addEventListener("click", async function(){
-      var id = this.getAttribute("data-uedit") || this.getAttribute("data-upin") || this.getAttribute("data-utog") || this.getAttribute("data-udel");
+    bs[i].addEventListener("click", function(){
+      var btn = this;
+      var id = btn.getAttribute("data-uedit") || btn.getAttribute("data-upin") || btn.getAttribute("data-utog") || btn.getAttribute("data-udel");
       var u = USERS.filter(function(x){ return x.id===id; })[0];
       if(!u) return;
-      if(this.hasAttribute("data-udel")){ confirmDeleteUser(u); return; }
+      /* أي تعديل/حذف/تشغيل/إيقاف على مستخدم موجود بيحتاج رقم سر المدير الأول، حتى لو اللي داخل مدير */
+      var note = btn.hasAttribute("data-udel") ? "حذف مستخدم — محتاج رقم سر المدير"
+        : btn.hasAttribute("data-upin") ? "تصفير الرقم السري — محتاج رقم سر المدير"
+        : btn.hasAttribute("data-utog") ? (u.active ? "إيقاف مستخدم" : "تشغيل مستخدم") + " — محتاج رقم سر المدير"
+        : "تعديل مستخدم — محتاج رقم سر المدير";
+      requireManager(note, async function(){
+      if(btn.hasAttribute("data-udel")){ confirmDeleteUser(u); return; }
       try{
-        if(this.hasAttribute("data-utog")){
+        if(btn.hasAttribute("data-utog")){
           await sbRpc("pos_user_set_active", { p_token:S.sbToken, p_user_id:id, p_active:!u.active });
           toast(u.active ? "اتوقف حساب "+u.name : "اتفعّل حساب "+u.name);
-        } else if(this.hasAttribute("data-upin")){
+        } else if(btn.hasAttribute("data-upin")){
           var pin = prompt("الرقم السري الجديد لـ "+u.name+" (٤ أرقام على الأقل):");
           if(!pin) return;
           await sbRpc("pos_user_reset_pin", { p_token:S.sbToken, p_user_id:id, p_pin:pin });
@@ -120,6 +128,7 @@ function renderUsers(){
         }
         await loadUsers(); renderUsers();
       } catch(e){ toast("مقدرناش: "+(e.message||e)); }
+      }, true);
     });
   }
   if(!$("uRole").options.length || !$("uRole").value) $("uRole").innerHTML = roleOptions($("uRole").value || null);

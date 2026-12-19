@@ -1147,3 +1147,8 @@ input[type="checkbox"]{width:18px;height:18px;min-height:0;padding:0;margin:0;fl
   .bar-row .nm{width:92px}
   .bar-row .val{width:70px}
 }
+
+/* خانات البحث type=search (عشان كروم مايعرضش اقتراحات دخول) — نفس شكل النص العادي */
+input[type="search"]{-webkit-appearance:textfield;appearance:textfield}
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}

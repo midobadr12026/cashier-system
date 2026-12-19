@@ -1,4 +1,5 @@
 import { isCloud, sbRpc } from "../api.js";
+import { requireManager } from "../auth.js";
 import { S, can } from "../config.js";
 import { $, esc, fmtP, fmtPnum, pageState, paintPaged, parseMoney, toast } from "../util.js";
 import * as SPM from "../supplierpaymethods.js";
@@ -71,13 +72,17 @@ function renderSupList(){
              var id = this.getAttribute("data-supedit");
              var s = SUPPLIERS.filter(function(x){ return x.id===id; })[0];
              if(!s) return;
-             $("supId").value = s.id;
-             $("supName").value = s.name;
-             $("supPhone").value = s.phone||"";
-             $("supNotes").value = s.notes||"";
-             $("supOpening").value = (s.opening_balance/100);
-             $("supFormTitle").textContent = "تعديل مورد: " + s.name;
-             $("supName").focus();
+             /* تعديل مورد موجود برقم سر المدير الأول قبل ما الفورم يتملى،
+                حتى لو اللي داخل مدير؛ إضافة مورد/فاتورة/دفعة جديدة من غيره */
+             requireManager("تعديل مورد «"+s.name+"» — محتاج رقم سر المدير", function(){
+               $("supId").value = s.id;
+               $("supName").value = s.name;
+               $("supPhone").value = s.phone||"";
+               $("supNotes").value = s.notes||"";
+               $("supOpening").value = (s.opening_balance/100);
+               $("supFormTitle").textContent = "تعديل مورد: " + s.name;
+               $("supName").focus();
+             }, true);
            });
          });
        } });

@@ -8,6 +8,89 @@ import { addToCart } from "./views/cashier.js";
 import { restoreRemember, startSession } from "./auth.js";
 import { showSetup, showStoreLogin } from "./views/setup.js";
 
+/* ===== منع كارت «حفظ كلمة السر» / اقتراحات الدخول من كروم =====
+   كروم كان بيطلّع قائمة بيانات الدخول المحفوظة (Store-1 / Manage passwords)
+   عند التركيز في خانات البحث، لأنه بيخمّن إنها خانة اسم مستخدم.
+   الحارس ده بيعلّم كل خانة بره فورم دخول المحل الحقيقي (#storeForm):
+   autocomplete=off، وخانات كلمة السر/PIN بره الدخول one-time-code
+   (كروم بيتجاهل off على خانات كلمة السر، وone-time-code بيمنع كارت الحفظ)،
+   وخانات البحث type=search + name=q-… + علامات تجاهل مديري كلمات السر،
+   وreadonly لحد أول تركيز/ضغطة عشان الاقتراح مايطلعش أصلاً — وبيتشال
+   في نفس لحظة التركيز فالكتابة وقارئ الباركود مايتأثروش (خانة الباركود
+   نفسها مش readonly). القيم المقصودة current/new-password وone-time-code
+   بتفضل زي ما هي (تهيئة/استرجاع كلمة سر المحل). */
+(function(){
+  var KEEP = { "current-password": 1, "new-password": 1, "one-time-code": 1 };
+  var SKIP = { hidden: 1, checkbox: 1, radio: 1, file: 1, submit: 1, button: 1, image: 1, reset: 1 };
+
+  function armReadonly(el){
+    if(el._acGuard) return;
+    el._acGuard = true;
+    if(document.activeElement !== el && !el.value) el.readOnly = true;
+    el.addEventListener("pointerdown", function(){ el.readOnly = false; });
+    el.addEventListener("focus", function(){ el.readOnly = false; });
+    el.addEventListener("blur", function(){ if(!el.value) el.readOnly = true; });
+  }
+
+  function fix(el){
+    if(!el || el.nodeType !== 1) return;
+    var tag = el.tagName;
+    if(tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") return;
+    if(el.closest && el.closest("#storeForm")) return; /* دخول المحل الحقيقي: مايتلمسش */
+    var type = (el.getAttribute("type") || (tag === "INPUT" ? "text" : tag)).toLowerCase();
+    if(tag === "INPUT" && SKIP[type]) return;
+    var name = el.getAttribute("name") || "";
+    var isSearch = type === "search" || /search/i.test(el.id || "") || /search/i.test(name);
+    if(isSearch && type === "text"){
+      try{ el.setAttribute("type", "search"); type = "search"; }catch(e){}
+    }
+    var ac = (el.getAttribute("autocomplete") || "").toLowerCase();
+    if(!KEEP[ac]) el.setAttribute("autocomplete", type === "password" ? "one-time-code" : "off");
+    if(type === "text" || type === "search" || tag === "TEXTAREA"){
+      el.setAttribute("autocorrect", "off");
+      el.setAttribute("autocapitalize", "off");
+      el.setAttribute("spellcheck", "false");
+    }
+    if(isSearch || el.id === "barcodeInput"){
+      el.setAttribute("data-lpignore", "true");
+      el.setAttribute("data-1p-ignore", "");
+      el.setAttribute("data-form-type", "other");
+      if(!name || /user|email|pass|login/i.test(name)){
+        el.setAttribute("name", "q-" + (el.id || "search").toLowerCase());
+      }
+      if(isSearch) armReadonly(el);
+    }
+  }
+
+  function fixAll(root){
+    if(!root || root.nodeType !== 1 && root !== document) return;
+    if(root !== document) fix(root);
+    if(root.querySelectorAll){
+      var els = root.querySelectorAll("input,textarea,select");
+      for(var i = 0; i < els.length; i++) fix(els[i]);
+      var forms = root.querySelectorAll("form");
+      for(var j = 0; j < forms.length; j++){
+        if(forms[j].id !== "storeForm") forms[j].setAttribute("autocomplete", "off");
+      }
+    }
+  }
+
+  fixAll(document);
+  if(document.readyState === "loading"){
+    document.addEventListener("DOMContentLoaded", function(){ fixAll(document); });
+  }
+  /* خانات بتترسم بعدين من الـ views: بنعلّمها أول ما تدخل الصفحة.
+     بنراقب إضافة عناصر بس (مش attributes) فمفيش لوب من تعديلاتنا. */
+  if(window.MutationObserver && document.documentElement){
+    new MutationObserver(function(muts){
+      for(var i = 0; i < muts.length; i++){
+        var added = muts[i].addedNodes;
+        for(var k = 0; k < added.length; k++) fixAll(added[k]);
+      }
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  }
+})();
+
 
 /* سقف زمني محلي — عشان الملف ده مايعتمدش على تصدير جديد في api.js */
 function withTimeout(p, ms){

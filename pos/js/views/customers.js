@@ -1,4 +1,5 @@
 import { flushOutbox, isCloud, loadCustomers, outboxPut, refreshPending } from "../api.js";
+import { requireManager } from "../auth.js";
 import { S } from "../config.js";
 import { dbAll, dbPut, idbTx } from "../db.js";
 import { $, PAGE_SIZE, esc, fmtN, fmtP, genModal, pageState, paintPaged, toast, uid } from "../util.js";
@@ -34,7 +35,18 @@ async function saveCustomer(rec){
   await refreshPending(); flushOutbox(true);
 }
 
+/* تعديل عميل موجود برقم سر المدير الأول حتى لو اللي داخل مدير؛
+   العميل الجديد والتحصيل (تسجيل جديد) من غير رقم سر. */
 function openCustModal(id){
+  var c = id ? custById(id) : null;
+  if(c){
+    requireManager("تعديل عميل «"+c.name+"» — محتاج رقم سر المدير", function(){ openCustModalGo(id); }, true);
+    return;
+  }
+  openCustModalGo(id);
+}
+
+function openCustModalGo(id){
   var c = id ? custById(id) : null;
   genModal(c ? "تعديل عميل" : "عميل جديد",
     '<div class="form-grid">'
