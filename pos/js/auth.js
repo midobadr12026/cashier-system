@@ -175,6 +175,8 @@ async function restoreRemember(){
 
 
 function doLogout(){
+  // إلغاء الجلسة على السيرفر كمان، مش مسحها من الجهاز بس
+  try { if(S.sbToken && isCloud()) sbRpc("pos_logout", { p_token:S.sbToken }).catch(function(){}); } catch(e){}
   // قفل الجلسة بالكامل: المستخدم والصلاحيات والكاش والسلة، ومسح «تذكرني»
   clearRemember();
   S.store=null; S.user=null; S.users=[]; S.cart=[]; S.shift=null; S.sbToken=null;

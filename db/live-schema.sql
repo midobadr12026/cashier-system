@@ -514,6 +514,14 @@ create table if not exists public.trial_requests (
   created_at timestamp with time zone default now()
 );
 
+create table if not exists public.login_attempts (
+  key text primary key,
+  fail_count integer not null default 0,
+  window_started_at timestamp with time zone not null default now(),
+  locked_until timestamp with time zone,
+  updated_at timestamp with time zone not null default now()
+);
+
 alter table public.app_settings add constraint app_settings_pkey PRIMARY KEY (key);
 alter table public.approvals add constraint approvals_pkey PRIMARY KEY (token);
 alter table public.approvals add constraint approvals_store_id_fkey FOREIGN KEY (store_id) REFERENCES stores(id) ON DELETE CASCADE;
@@ -742,6 +750,8 @@ alter table public.supplier_payments enable row level security;
 alter table public.suppliers enable row level security;
 alter table public.systems enable row level security;
 alter table public.trial_requests enable row level security;
+alter table public.login_attempts enable row level security;
+revoke all on table public.login_attempts from public, anon, authenticated;
 
 create policy audit_log_no_anon on public.audit_log for ALL to anon using (false) with check (false);
 create policy audit_log_store_isolation on public.audit_log for ALL to authenticated using ((store_id = current_store_id())) with check ((store_id = current_store_id()));
@@ -791,9 +801,8 @@ create policy supplier_payments_select on public.supplier_payments for SELECT to
 create policy suppliers_select on public.suppliers for SELECT to public using ((store_id = current_store_id()));
 create policy "auth manage systems" on public.systems for ALL to authenticated using (true) with check (true);
 create policy "public read systems" on public.systems for SELECT to public using (true);
-create policy "auth manage requests" on public.trial_requests for ALL to authenticated using (true) with check (true);
-create policy "public insert trial" on public.trial_requests for INSERT to public with check (true);
-create policy "public read trial" on public.trial_requests for SELECT to public using (true);
+create policy "public insert trial" on public.trial_requests for INSERT to anon, authenticated with check (coalesce(status,'new') = 'new' and length(trim(coalesce(name,''))) between 1 and 120 and length(coalesce(phone,'')) <= 40 and length(coalesce(email,'')) <= 160 and length(coalesce(system_slug,'')) <= 60);
+create policy "platform admin manage trial" on public.trial_requests for ALL to authenticated using (public.is_platform_admin()) with check (public.is_platform_admin());
 
 CREATE OR REPLACE FUNCTION public.admin_create_store(p_name text, p_code text, p_password text, p_type text DEFAULT 'trial'::text, p_owner text DEFAULT NULL::text, p_phone text DEFAULT NULL::text, p_email text DEFAULT NULL::text, p_ends_at timestamp with time zone DEFAULT NULL::timestamp with time zone)
  RETURNS jsonb
@@ -863,8 +872,9 @@ CREATE OR REPLACE FUNCTION public.assert_manager_approval(p_store uuid, p_approv
 AS $function$
 begin
   if p_approval is null or not exists (
-    select 1 from public.store_sessions
-     where token = p_approval and store_id = p_store and kind = 'approval' and expires_at > now()
+    select 1 from public.store_sessions ss
+      join public.store_users u on u.id = ss.user_id and u.store_id = ss.store_id and u.active and u.role = 'manager'
+     where ss.token = p_approval and ss.store_id = p_store and ss.kind = 'approval' and ss.expires_at > now()
   ) then
     raise exception 'موافقة المدير مطلوبة (أو انتهت صلاحيتها)' using errcode = '28000';
   end if;
@@ -881,9 +891,13 @@ AS $function$
 declare a public.approvals;
 begin
   if p_approval is null then raise exception 'موافقة المدير مطلوبة (أو انتهت صلاحيتها)' using errcode='28000'; end if;
-  select * into a from public.approvals where token = p_approval and store_id = p_store and spent_at is null and expires_at > now();
+  select a.* into a from public.approvals a
+    join public.store_users u on u.id = a.user_id and u.store_id = a.store_id and u.active and u.role = 'manager'
+   where a.token = p_approval and a.store_id = p_store and a.spent_at is null and a.expires_at > now();
   if not found then
-    if exists (select 1 from public.store_sessions where token = p_approval and store_id = p_store and kind = 'approval' and expires_at > now()) then
+    if exists (select 1 from public.store_sessions ss
+                 join public.store_users u on u.id = ss.user_id and u.store_id = ss.store_id and u.active and u.role = 'manager'
+                where ss.token = p_approval and ss.store_id = p_store and ss.kind = 'approval' and ss.expires_at > now()) then
       return;
     end if;
     raise exception 'موافقة المدير مطلوبة (أو انتهت صلاحيتها)' using errcode='28000';
@@ -1044,8 +1058,7 @@ CREATE OR REPLACE FUNCTION public.pos_backup_get(p_token uuid, p_id uuid)
 AS $function$
 declare v_store uuid; v_payload jsonb;
 begin
-  select store_id into v_store from public.store_sessions where token = p_token and kind = 'session' and expires_at > now();
-  if v_store is null then raise exception 'انتهت الجلسة — سجّل الدخول من جديد' using errcode='28000'; end if;
+  select store_id into v_store from public.require_perm(p_token, 'settings');
   select payload into v_payload from public.store_backups where id = p_id and store_id = v_store;
   if v_payload is null then raise exception 'النسخة غير موجودة'; end if;
   return jsonb_build_object('ok', true, 'payload', v_payload);
@@ -1060,8 +1073,7 @@ CREATE OR REPLACE FUNCTION public.pos_backup_list(p_token uuid)
 AS $function$
 declare v_store uuid; v_out jsonb;
 begin
-  select store_id into v_store from public.store_sessions where token = p_token and kind = 'session' and expires_at > now();
-  if v_store is null then raise exception 'انتهت الجلسة — سجّل الدخول من جديد' using errcode='28000'; end if;
+  select store_id into v_store from public.require_perm(p_token, 'settings');
   select coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'day', b.day, 'bytes', b.bytes, 'row_counts', b.row_counts, 'created_at', b.created_at) order by b.day desc), '[]'::jsonb)
     into v_out from public.store_backups b where b.store_id = v_store;
   return jsonb_build_object('ok', true, 'backups', v_out);
@@ -1080,8 +1092,7 @@ declare
   v_del text[] := array['sale_payments','sale_items','customer_ledger','supplier_payments','supplier_invoices','goods_receipt_lines','product_batches','goods_receipts','purchase_order_lines','purchase_orders','stock_moves','sales','shifts','promotions','products','categories','customers','suppliers','store_printers'];
   v_ins text[] := array['categories','products','customers','suppliers','shifts','purchase_orders','purchase_order_lines','goods_receipts','goods_receipt_lines','product_batches','supplier_invoices','supplier_payments','sales','sale_items','sale_payments','customer_ledger','stock_moves','promotions','store_printers'];
 begin
-  select store_id into v_store from public.store_sessions where token = p_token and kind = 'session' and expires_at > now();
-  if v_store is null then raise exception 'انتهت الجلسة — سجّل الدخول من جديد' using errcode='28000'; end if;
+  select store_id into v_store from public.require_perm(p_token, 'settings');
   select * into u from public.store_users where store_id = v_store and role = 'manager' and active and pin_hash is not null and crypt(p_pin, pin_hash) = pin_hash limit 1;
   if not found then raise exception 'الرقم السري للمدير غلط' using errcode='28000'; end if;
   select payload, day into v_payload, v_day from public.store_backups where id = p_id and store_id = v_store;
@@ -2011,12 +2022,7 @@ CREATE OR REPLACE FUNCTION public.pos_me_perms(p_token uuid)
 AS $function$
 declare v_s uuid; v_u uuid; v_role text; v_role_id uuid; v_perms text[];
 begin
-  select s.store_id, s.user_id into v_s, v_u
-    from public.store_sessions s
-   where s.token = p_token and s.kind = 'session' and s.expires_at > now();
-  if v_s is null then
-    raise exception 'انتهت الجلسة — سجّل الدخول من جديد' using errcode = '28000';
-  end if;
+  select store_id, user_id into v_s, v_u from public.require_session(p_token);
   select u.role, u.role_id into v_role, v_role_id from public.store_users u where u.id = v_u;
   select coalesce(array_agg(p.key order by p.key), '{}')
     into v_perms
@@ -2280,12 +2286,7 @@ CREATE OR REPLACE FUNCTION public.pos_products(p_token uuid)
 AS $function$
 declare v_s uuid; v_u uuid; v_cost boolean;
 begin
-  select s.store_id, s.user_id into v_s, v_u
-    from public.store_sessions s
-   where s.token = p_token and s.kind = 'session' and s.expires_at > now();
-  if v_s is null then
-    raise exception 'انتهت الجلسة — سجّل الدخول من جديد' using errcode = '28000';
-  end if;
+  select store_id, user_id into v_s, v_u from public.require_session(p_token);
   v_cost := public.has_perm(v_s, v_u, 'view_cost');
   return coalesce((
     select jsonb_agg(to_jsonb(p) || jsonb_build_object(
@@ -2954,9 +2955,14 @@ declare
   v_gross_orig bigint; v_net_orig bigint;
   v_gross_p bigint; v_net_p bigint; v_before bigint; v_after bigint;
   v_refund bigint; v_unit_net bigint; v_prior_sub bigint;
-  v_lines jsonb := '[]'::jsonb;
+  v_lines jsonb := '[]'::jsonb; v_factor bigint; v_cashier_name text; v_created timestamptz;
 begin
   select store_id, user_id, role into v_store, v_user, v_role from public.require_session(p_token);
+  select name into v_cashier_name from public.store_users where id = v_user;
+  v_created := coalesce((p_payload->>'created_at')::timestamptz, now());
+  if v_created > now() + interval '1 day' or v_created < now() - interval '1 year' then
+    raise exception 'تاريخ المرتجع بره الحدود المسموحة' using errcode = 'P0001';
+  end if;
   perform public.assert_manager_approval(v_store, p_approval, nullif(p_payload->>'id','')::uuid, nullif(p_payload->>'total','')::bigint);
   perform set_config('app.store_id', v_store::text, true);
   select vat_bp, vat_mode into v_bp, v_mode from public.stores where id = v_store;
@@ -2980,11 +2986,19 @@ begin
   update public.invoice_sequences set next_no = greatest(next_no, v_client_no) + 1
     where store_id = v_store and register_id = v_reg returning next_no - 1 into v_no;
 
-  for v_item in select * from jsonb_array_elements(p_payload->'lines') loop
+  for v_item in
+    select jsonb_build_object('product_id', x.product_id, 'milli', x.milli, 'name', x.name, 'unit', x.unit)
+      from (select (l->>'product_id')::uuid as product_id,
+                   sum((l->>'milli')::bigint) as milli,
+                   max(l->>'name') as name, max(l->>'unit') as unit
+              from jsonb_array_elements(p_payload->'lines') l
+             group by (l->>'product_id')::uuid) x
+  loop
     v_pid := (v_item->>'product_id')::uuid;
     v_milli := (v_item->>'milli')::bigint;
-    select coalesce(sum(si.milli),0), coalesce(sum(si.line_total),0), max(si.unit_price)
-      into v_sold, v_gross_p, v_price
+    select coalesce(sum(si.milli),0), coalesce(sum(si.line_total),0), max(si.unit_price),
+           coalesce(max(si.factor),1)
+      into v_sold, v_gross_p, v_price, v_factor
       from public.sale_items si where si.sale_id = v_orig and si.product_id = v_pid;
     select coalesce(sum(si.milli),0) into v_returned
       from public.sale_items si join public.sales s on s.id = si.sale_id
@@ -3006,10 +3020,10 @@ begin
     v_sub := v_sub + v_refund;
     v_lines := v_lines || jsonb_build_object(
       'product_id', v_pid, 'name', v_item->>'name', 'unit', coalesce(v_item->>'unit','piece'),
-      'factor', coalesce((v_item->>'factor')::int,1), 'milli', v_milli,
+      'factor', v_factor, 'milli', v_milli,
       'unit_price', v_unit_net, 'line_total', v_refund);
 
-    update public.products set stock_milli = stock_milli + (v_milli * coalesce((v_item->>'factor')::bigint,1)), updated_at = now()
+    update public.products set stock_milli = stock_milli + (v_milli * v_factor), updated_at = now()
       where id = v_pid and store_id = v_store;
   end loop;
 
@@ -3035,8 +3049,8 @@ begin
 
   insert into public.sales (id, store_id, register_id, invoice_no, type, ref_invoice_id, ref_no, shift_id, cashier_id, cashier_name, pay_method, subtotal, discount, vat, vat_bp, vat_mode, total, paid, change, reason, created_at)
   select v_ret_id, v_store, v_reg, v_no, 'return', v_orig, s.invoice_no, nullif(p_payload->>'shift_id','')::uuid, v_user,
-         coalesce(p_payload->>'cashier_name',''), coalesce(p_payload->>'pay_method','cash'), v_sub, 0, v_vat, v_bp, v_mode, v_total, v_total, 0,
-         p_payload->>'reason', coalesce((p_payload->>'created_at')::timestamptz, now())
+         coalesce(v_cashier_name,''), coalesce(p_payload->>'pay_method','cash'), v_sub, 0, v_vat, v_bp, v_mode, v_total, v_total, 0,
+         p_payload->>'reason', v_created
     from public.sales s where s.id = v_orig;
 
   insert into public.sale_payments(store_id, sale_id, method, amount) values (v_store, v_ret_id, case when coalesce(p_payload->>'pay_method','cash') in ('cash','card','visa','wallet') then coalesce(p_payload->>'pay_method','cash') else 'cash' end, v_total); insert into public.sale_items (sale_id, store_id, product_id, name, unit, factor, milli, unit_price, line_total)
@@ -3045,7 +3059,7 @@ begin
     from jsonb_array_elements(v_lines) l;
 
   insert into public.audit_log(store_id, user_id, user_name, action, details, ref)
-  values (v_store, v_user, p_payload->>'cashier_name', 'return',
+  values (v_store, v_user, v_cashier_name, 'return',
           'مرتجع ' || (v_total::numeric/100)::text || ' على فاتورة ' || coalesce(p_payload->>'ref_no','') || ' — ' || coalesce(p_payload->>'reason',''),
           'invoice:' || v_no);
 
@@ -3191,10 +3205,38 @@ declare
   v_tendered bigint; v_change bigint; v_break text;
   v_cust uuid; v_credit bigint := 0; v_pts_use bigint := 0; v_pts_earn bigint := 0;
   v_pt_val bigint := 0; v_earn_per bigint := 0; v_cust_bal bigint; v_cust_limit bigint;
-  v_cust_name text; v_pts_disc bigint := 0;
+  v_cust_name text; v_pts_disc bigint := 0; v_cashier_name text; v_created timestamptz;
 begin
   select store_id, user_id, role into v_store, v_user, v_role from public.require_session(p_token);
   perform set_config('app.store_id', v_store::text, true);
+  -- P0: اسم الكاشير من قاعدة البيانات مش من العميل، والتاريخ في حدود معقولة
+  select name into v_cashier_name from public.store_users where id = v_user;
+  v_created := coalesce((p_payload->>'created_at')::timestamptz, now());
+  if v_created > now() + interval '1 day' or v_created < now() - interval '1 year' then
+    raise exception 'تاريخ الفاتورة بره الحدود المسموحة' using errcode = 'P0001';
+  end if;
+  if nullif(p_payload->>'shift_id','') is not null
+     and not exists (select 1 from public.shifts sh where sh.id = (p_payload->>'shift_id')::uuid and sh.store_id = v_store) then
+    raise exception 'الوردية مش تابعة للمحل ده' using errcode = 'P0001';
+  end if;
+  -- P0: تحقق السطور على السيرفر: كمية موجبة، سعر مش سالب، صنف موجود في
+  -- المحل، والفاكتور مطابق لتعريف الصنف (كرتونة = carton_factor، غير كده ١)
+  if p_payload->'lines' is null or jsonb_typeof(p_payload->'lines') <> 'array'
+     or jsonb_array_length(p_payload->'lines') = 0 then
+    raise exception 'الفاتورة فاضية — مفيش أصناف، مش هتتسجل' using errcode = 'P0001';
+  end if;
+  if exists (
+    select 1 from jsonb_array_elements(p_payload->'lines') l
+     where coalesce((l->>'milli')::bigint, 0) <= 0
+        or coalesce((l->>'unit_price')::bigint, -1) < 0
+        or not exists (
+             select 1 from public.products p
+              where p.id = (l->>'product_id')::uuid and p.store_id = v_store
+                and coalesce((l->>'factor')::bigint, 1)
+                    = case when p.unit = 'carton' then greatest(coalesce(p.carton_factor,1),1) else 1 end)
+  ) then
+    raise exception 'سطر فاتورة غير صالح (كمية أو سعر أو صنف أو فاكتور)' using errcode = 'P0001';
+  end if;
   select vat_bp, vat_mode, coalesce(loyalty_earn_per,0), coalesce(loyalty_point_value,0)
     into v_bp, v_mode, v_earn_per, v_pt_val
     from public.stores where id = v_store;
@@ -3235,12 +3277,16 @@ begin
   if v_low is not null then
     perform public.assert_manager_approval(v_store, v_appr, v_sale_id, v_sub);
     insert into public.audit_log(store_id, user_id, user_name, action, details, ref)
-    values (v_store, v_user, coalesce(p_payload->>'cashier_name',''), 'price_override',
+    values (v_store, v_user, coalesce(v_cashier_name,''), 'price_override',
             'تعديل سعر يدوي في: ' || v_low || ' — فاتورة ' || v_client_no, 'invoice:' || v_client_no);
   end if;
 
-  v_promos := public.promo_apply(v_store, p_payload->'lines', coalesce((p_payload->>'created_at')::timestamptz, now()));
+  v_promos := public.promo_apply(v_store, p_payload->'lines', v_created);
   select coalesce(sum(coalesce((x->>'disc')::bigint,0)),0) into v_pdisc from jsonb_array_elements(v_promos) x;
+  -- P0: خصم العميل اليدوي محتاج موافقة مدير على السيرفر زي الواجهة ما بتطلبها
+  if coalesce((p_payload->>'discount')::bigint, 0) > 0 and v_low is null then
+    perform public.assert_manager_approval(v_store, v_appr, v_sale_id, null);
+  end if;
   v_disc := least(greatest(coalesce((p_payload->>'discount')::bigint, 0) + v_pdisc + v_pts_disc, 0), v_sub);
   v_net := v_sub - v_disc;
   if v_mode = 'added' then
@@ -3329,8 +3375,8 @@ begin
                             pay_method, subtotal, discount, vat, vat_bp, vat_mode, total, paid, change, created_at,
                             customer_id, credit_amount, points_earned, points_used)
   values (v_sale_id, v_store, v_reg, v_no, 'sale', nullif(p_payload->>'shift_id','')::uuid, v_user,
-          coalesce(p_payload->>'cashier_name',''), v_pay_method, v_sub, v_disc, v_vat, v_bp, v_mode,
-          v_total, v_tendered, v_change, coalesce((p_payload->>'created_at')::timestamptz, now()),
+          coalesce(v_cashier_name,''), v_pay_method, v_sub, v_disc, v_vat, v_bp, v_mode,
+          v_total, v_tendered, v_change, v_created,
           v_cust, v_credit, v_pts_earn, v_pts_use);
 
   insert into public.sale_payments(store_id, sale_id, method, amount)
@@ -3352,18 +3398,18 @@ begin
      where id = v_cust;
     if v_credit > 0 then
       insert into public.customer_ledger(store_id, customer_id, sale_id, kind, amount, note, user_name)
-      values (v_store, v_cust, v_sale_id, 'sale', v_credit, 'فاتورة رقم ' || v_no, p_payload->>'cashier_name');
+      values (v_store, v_cust, v_sale_id, 'sale', v_credit, 'فاتورة رقم ' || v_no, v_cashier_name);
     end if;
     if v_pts_use > 0 then
       insert into public.customer_ledger(store_id, customer_id, sale_id, kind, amount, points, note, user_name)
-      values (v_store, v_cust, v_sale_id, 'points_use', -v_pts_disc, -v_pts_use, 'خصم نقاط على فاتورة رقم ' || v_no, p_payload->>'cashier_name');
+      values (v_store, v_cust, v_sale_id, 'points_use', -v_pts_disc, -v_pts_use, 'خصم نقاط على فاتورة رقم ' || v_no, v_cashier_name);
     end if;
     if v_pts_earn > 0 then
       insert into public.customer_ledger(store_id, customer_id, sale_id, kind, amount, points, note, user_name)
-      values (v_store, v_cust, v_sale_id, 'points_earn', 0, v_pts_earn, 'نقاط مكتسبة من فاتورة رقم ' || v_no, p_payload->>'cashier_name');
+      values (v_store, v_cust, v_sale_id, 'points_earn', 0, v_pts_earn, 'نقاط مكتسبة من فاتورة رقم ' || v_no, v_cashier_name);
     end if;
     insert into public.audit_log(store_id, user_id, user_name, action, details, ref)
-    values (v_store, v_user, p_payload->>'cashier_name', 'customer_sale',
+    values (v_store, v_user, v_cashier_name, 'customer_sale',
             'فاتورة رقم ' || v_no || ' للعميل ' || v_cust_name ||
             case when v_credit > 0 then ' — آجل ' || round(v_credit::numeric/100,2)::text else '' end ||
             case when v_pts_use > 0 then ' — نقاط مستخدمة ' || v_pts_use::text else '' end,
@@ -3371,12 +3417,12 @@ begin
   end if;
   if v_disc > 0 then
     insert into public.audit_log(store_id, user_id, user_name, action, details, ref)
-    values (v_store, v_user, p_payload->>'cashier_name', 'discount',
+    values (v_store, v_user, v_cashier_name, 'discount',
             'خصم ' || (v_disc::numeric/100)::text || ' على فاتورة رقم ' || v_no, 'invoice:' || v_no);
   end if;
   if v_pdisc > 0 then
     insert into public.audit_log(store_id, user_id, user_name, action, details, ref)
-    values (v_store, v_user, p_payload->>'cashier_name', 'promo',
+    values (v_store, v_user, v_cashier_name, 'promo',
             'عروض مطبقة بقيمة ' || (v_pdisc::numeric/100)::text || ' على فاتورة رقم ' || v_no, 'invoice:' || v_no);
   end if;
 
@@ -3384,7 +3430,7 @@ begin
     select string_agg((x->>'method') || ': ' || round(((x->>'amount')::numeric/100),2)::text, ' · ') into v_break
       from jsonb_array_elements(v_pays) x where (x->>'amount')::bigint > 0;
     insert into public.audit_log(store_id, user_id, user_name, action, details, ref)
-    values (v_store, v_user, p_payload->>'cashier_name', 'payment_split',
+    values (v_store, v_user, v_cashier_name, 'payment_split',
             'دفع مقسّم على فاتورة رقم ' || v_no || ' — ' || coalesce(v_break,''), 'invoice:' || v_no);
   end if;
 
@@ -3597,13 +3643,24 @@ CREATE OR REPLACE FUNCTION public.pos_store_login(p_code text, p_password text)
  LANGUAGE plpgsql
  SECURITY DEFINER
 AS $function$
-declare s public.stores; v_token uuid; v_users jsonb;
+declare s public.stores; v_token uuid; v_users jsonb; v_key text;
 begin
-  select * into s from public.stores where coalesce(code, store_code) = p_code and is_active limit 1;
-  if not found then raise exception 'كود المحل أو كلمة السر غلط' using errcode = '28000'; end if;
-  if s.password_hash is null or extensions.crypt(p_password, s.password_hash) <> s.password_hash then
-    raise exception 'كود المحل أو كلمة السر غلط' using errcode = '28000';
+  -- P0: قفل محاولات الدخول. الفشل بيرجع ok:false بدل exception عشان
+  -- تسجيل المحاولة ما يتلغيش مع rollback المعاملة.
+  v_key := 'store:' || lower(trim(coalesce(p_code,'')));
+  if public.pos_login_locked(v_key) then
+    return jsonb_build_object('ok', false, 'error', 'محاولات دخول كتير غلط — استنى ١٥ دقيقة وحاول تاني');
   end if;
+  select * into s from public.stores where coalesce(code, store_code) = p_code and is_active limit 1;
+  if not found then
+    perform public.pos_login_fail(v_key, 8);
+    return jsonb_build_object('ok', false, 'error', 'كود المحل أو كلمة السر غلط');
+  end if;
+  if s.password_hash is null or extensions.crypt(p_password, s.password_hash) <> s.password_hash then
+    perform public.pos_login_fail(v_key, 8);
+    return jsonb_build_object('ok', false, 'error', 'كود المحل أو كلمة السر غلط');
+  end if;
+  perform public.pos_login_ok(v_key);
   if s.subscription_ends_at is not null and s.subscription_ends_at < now() then
     raise exception 'الاشتراك منتهي — جدد الاشتراك عشان تقدر تدخل' using errcode = '28000';
   end if;
@@ -4029,17 +4086,23 @@ begin
   select store_id into v_store from public.store_sessions
    where token = p_token and kind = 'session' and expires_at > now();
   if v_store is null then
-    raise exception 'انتهت الجلسة — سجّل الدخول من جديد' using errcode = '28000';
+    return jsonb_build_object('ok', false, 'error', 'انتهت الجلسة — سجّل الدخول من جديد');
+  end if;
+  if public.pos_login_locked('user:' || v_store::text || ':' || coalesce(p_user_id::text,'')) then
+    return jsonb_build_object('ok', false, 'error', 'محاولات دخول كتير غلط — استنى ١٥ دقيقة وحاول تاني');
   end if;
 
   select * into u from public.store_users
    where id = p_user_id and store_id = v_store and active;
   if not found then
-    raise exception 'المستخدم مش موجود' using errcode = '28000';
+    perform public.pos_login_fail('user:' || v_store::text || ':' || coalesce(p_user_id::text,''), 5);
+    return jsonb_build_object('ok', false, 'error', 'المستخدم مش موجود');
   end if;
   if u.pin_hash is null or crypt(p_pin, u.pin_hash) <> u.pin_hash then
-    raise exception 'الرقم السري غلط' using errcode = '28000';
+    perform public.pos_login_fail('user:' || v_store::text || ':' || p_user_id::text, 5);
+    return jsonb_build_object('ok', false, 'error', 'الرقم السري غلط');
   end if;
+  perform public.pos_login_ok('user:' || v_store::text || ':' || p_user_id::text);
 
   update public.store_sessions set user_id = u.id, expires_at = now() + interval '12 hours'
    where token = p_token;
@@ -4067,6 +4130,7 @@ begin
   if not found then
     raise exception 'المستخدم مش موجود في المحل ده' using errcode = '22023';
   end if;
+  delete from public.store_sessions where store_id = v_s and user_id = p_user_id;
   insert into public.audit_log (store_id, user_id, user_name, action, details, ref)
   values (v_s, v_u, (select name from public.store_users where id = v_u), 'user_reset_pin',
           (select name from public.store_users where id = p_user_id), p_user_id::text);
@@ -4121,6 +4185,7 @@ begin
       end if;
       update public.store_users set pin_hash = crypt(v_pin, gen_salt('bf')), updated_at = now()
        where id = v_id and store_id = v_s;
+      delete from public.store_sessions where store_id = v_s and user_id = v_id;
     end if;
   end if;
 
@@ -4149,6 +4214,9 @@ begin
    where id = p_user_id and store_id = v_s;
   if not found then
     raise exception 'المستخدم مش موجود في المحل ده' using errcode = '22023';
+  end if;
+  if not p_active then
+    delete from public.store_sessions where store_id = v_s and user_id = p_user_id;
   end if;
   insert into public.audit_log (store_id, user_id, user_name, action, details, ref)
   values (v_s, v_u, (select name from public.store_users where id = v_u),
@@ -4191,9 +4259,16 @@ AS $function$
 declare v_store uuid; v_token uuid; v_first uuid; v_out jsonb := '[]'::jsonb; v_op jsonb; u public.store_users;
 begin
   select store_id into v_store from public.store_sessions where token = p_token and kind = 'session' and expires_at > now();
-  if v_store is null then raise exception 'انتهت الجلسة — سجّل الدخول من جديد' using errcode='28000'; end if;
+  if v_store is null then return jsonb_build_object('ok', false, 'error', 'انتهت الجلسة — سجّل الدخول من جديد'); end if;
+  if public.pos_login_locked('mgr:' || v_store::text) then
+    return jsonb_build_object('ok', false, 'error', 'محاولات كتير غلط على رقم سر المدير — استنى ١٥ دقيقة وحاول تاني');
+  end if;
   select * into u from public.store_users where store_id = v_store and role = 'manager' and active and pin_hash is not null and crypt(p_pin, pin_hash) = pin_hash limit 1;
-  if not found then raise exception 'الرقم السري للمدير غلط' using errcode='28000'; end if;
+  if not found then
+    perform public.pos_login_fail('mgr:' || v_store::text, 5);
+    return jsonb_build_object('ok', false, 'error', 'الرقم السري للمدير غلط');
+  end if;
+  perform public.pos_login_ok('mgr:' || v_store::text);
   if p_ops is null or jsonb_typeof(p_ops) <> 'array' or jsonb_array_length(p_ops) = 0 then
     insert into public.store_sessions(store_id, user_id, kind, expires_at) values (v_store, u.id, 'approval', now() + interval '10 minutes') returning token into v_token;
     insert into public.audit_log(store_id, user_id, user_name, action, details, ref)
@@ -4338,6 +4413,7 @@ declare v_s uuid; v_u uuid;
 begin
   select s.store_id, s.user_id into v_s, v_u
     from public.store_sessions s
+    join public.store_users u on u.id = s.user_id and u.store_id = s.store_id and u.active
    where s.token = p_token and s.kind = 'session' and s.expires_at > now();
   if v_s is null then
     raise exception 'انتهت الجلسة — سجّل الدخول من جديد' using errcode = '28000';
@@ -4358,10 +4434,12 @@ CREATE OR REPLACE FUNCTION public.require_session(p_token uuid)
  SET search_path TO 'public', 'extensions'
 AS $function$
 begin
+  -- P0: الجلسة لازم تكون لمستخدم نشط في نفس المحل؛ توكن المحل قبل اختيار
+  -- المستخدم (user_id فاضي) أو مستخدم موقوف ما يعدّيش من هنا.
   return query
     select s.store_id, s.user_id, coalesce(u.role, 'cashier')
       from public.store_sessions s
-      left join public.store_users u on u.id = s.user_id
+      join public.store_users u on u.id = s.user_id and u.store_id = s.store_id and u.active
      where s.token = p_token
        and s.kind = 'session'
        and s.expires_at > now();
@@ -4510,6 +4588,79 @@ CREATE TRIGGER sales_shift_guard_bi BEFORE INSERT ON public.sales FOR EACH ROW E
 CREATE TRIGGER trg_customers_group BEFORE INSERT OR UPDATE OF store_id ON public.customers FOR EACH ROW EXECUTE FUNCTION pos_customers_set_group();
 CREATE TRIGGER trg_stock_move_sale_item AFTER INSERT ON public.sale_items FOR EACH ROW EXECUTE FUNCTION stock_move_from_sale_item();
 
+CREATE OR REPLACE FUNCTION public.pos_login_locked(p_key text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+  select coalesce((select locked_until > now() from public.login_attempts where key = p_key), false);
+$function$;
+
+CREATE OR REPLACE FUNCTION public.pos_login_fail(p_key text, p_max integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+declare v_count integer; v_start timestamptz;
+begin
+  insert into public.login_attempts(key, fail_count, window_started_at, updated_at)
+  values (p_key, 1, now(), now())
+  on conflict (key) do update
+    set fail_count = case when public.login_attempts.window_started_at < now() - interval '15 minutes'
+                          then 1 else public.login_attempts.fail_count + 1 end,
+        window_started_at = case when public.login_attempts.window_started_at < now() - interval '15 minutes'
+                                 then now() else public.login_attempts.window_started_at end,
+        updated_at = now()
+  returning fail_count, window_started_at into v_count, v_start;
+  if v_count >= p_max then
+    update public.login_attempts
+       set locked_until = now() + interval '15 minutes', fail_count = 0, window_started_at = now()
+     where key = p_key;
+  end if;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.pos_login_ok(p_key text)
+ RETURNS void
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+  delete from public.login_attempts where key = p_key;
+$function$;
+
+revoke execute on function public.pos_login_locked(text) from public, anon, authenticated;
+revoke execute on function public.pos_login_fail(text, integer) from public, anon, authenticated;
+revoke execute on function public.pos_login_ok(text) from public, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.pos_customer_save(p_token uuid, p_payload jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+begin
+  perform public.require_perm(p_token, 'customers');
+  return public.pos_customer_save_impl(p_token, p_payload);
+end;
+$function$;
+grant execute on function public.pos_customer_save(uuid, jsonb) to anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.pos_logout(p_token uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'extensions'
+AS $function$
+begin
+  delete from public.store_sessions where token = p_token and kind in ('session','approval');
+  return jsonb_build_object('ok', true);
+end;
+$function$;
+grant execute on function public.pos_logout(uuid) to anon, authenticated, service_role;
+
 grant execute on function public.admin_create_store(p_name text, p_code text, p_password text, p_type text, p_owner text, p_phone text, p_email text, p_ends_at timestamp with time zone) to anon;
 grant execute on function public.admin_create_store(p_name text, p_code text, p_password text, p_type text, p_owner text, p_phone text, p_email text, p_ends_at timestamp with time zone) to authenticated;
 grant execute on function public.admin_create_store(p_name text, p_code text, p_password text, p_type text, p_owner text, p_phone text, p_email text, p_ends_at timestamp with time zone) to service_role;
@@ -4519,35 +4670,21 @@ grant execute on function public.admin_reset_store_password(p_store uuid) to ser
 grant execute on function public.admin_set_store_password(p_store uuid, p_password text) to anon;
 grant execute on function public.admin_set_store_password(p_store uuid, p_password text) to authenticated;
 grant execute on function public.admin_set_store_password(p_store uuid, p_password text) to service_role;
-grant execute on function public.assert_manager_approval(p_store uuid, p_approval uuid) to anon;
-grant execute on function public.assert_manager_approval(p_store uuid, p_approval uuid, p_op_id uuid, p_amount bigint) to anon;
-grant execute on function public.assert_manager_approval(p_store uuid, p_approval uuid) to authenticated;
-grant execute on function public.assert_manager_approval(p_store uuid, p_approval uuid, p_op_id uuid, p_amount bigint) to authenticated;
 grant execute on function public.assert_manager_approval(p_store uuid, p_approval uuid) to service_role;
 grant execute on function public.assert_manager_approval(p_store uuid, p_approval uuid, p_op_id uuid, p_amount bigint) to service_role;
-grant execute on function public.consume_batches(p_store uuid, p_product uuid, p_qty bigint) to anon;
-grant execute on function public.consume_batches(p_store uuid, p_product uuid, p_qty bigint) to authenticated;
 grant execute on function public.consume_batches(p_store uuid, p_product uuid, p_qty bigint) to service_role;
 grant execute on function public.current_store_id() to anon;
 grant execute on function public.current_store_id() to authenticated;
 grant execute on function public.current_store_id() to service_role;
-grant execute on function public.has_perm(p_store uuid, p_user uuid, p_perm text) to anon;
-grant execute on function public.has_perm(p_store uuid, p_user uuid, p_perm text) to authenticated;
 grant execute on function public.has_perm(p_store uuid, p_user uuid, p_perm text) to service_role;
 grant execute on function public.is_platform_admin() to anon;
 grant execute on function public.is_platform_admin() to authenticated;
 grant execute on function public.is_platform_admin() to service_role;
-grant execute on function public.next_doc_no(p_store uuid, p_kind text) to anon;
-grant execute on function public.next_doc_no(p_store uuid, p_kind text) to authenticated;
 grant execute on function public.next_doc_no(p_store uuid, p_kind text) to service_role;
-grant execute on function public.pos_after_register(p_store uuid, p_user uuid) to anon;
-grant execute on function public.pos_after_register(p_store uuid, p_user uuid) to authenticated;
 grant execute on function public.pos_after_register(p_store uuid, p_user uuid) to service_role;
 grant execute on function public.pos_audit(p_token uuid, p_payload jsonb) to anon;
 grant execute on function public.pos_audit(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_audit(p_token uuid, p_payload jsonb) to service_role;
-grant execute on function public.pos_audit_impl(p_token uuid, p_payload jsonb) to anon;
-grant execute on function public.pos_audit_impl(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_audit_impl(p_token uuid, p_payload jsonb) to service_role;
 grant execute on function public.pos_backup_get(p_token uuid, p_id uuid) to anon;
 grant execute on function public.pos_backup_get(p_token uuid, p_id uuid) to authenticated;
@@ -4581,26 +4718,18 @@ grant execute on function public.pos_category_save(p_token uuid, p_payload jsonb
 grant execute on function public.pos_consolidated(p_token uuid) to anon;
 grant execute on function public.pos_consolidated(p_token uuid) to authenticated;
 grant execute on function public.pos_consolidated(p_token uuid) to service_role;
-grant execute on function public.pos_customer_pay_impl(p_token uuid, p_customer_id uuid, p_amount bigint, p_note text) to anon;
-grant execute on function public.pos_customer_pay_impl(p_token uuid, p_customer_id uuid, p_amount bigint, p_note text) to authenticated;
 grant execute on function public.pos_customer_pay_impl(p_token uuid, p_customer_id uuid, p_amount bigint, p_note text) to service_role;
 grant execute on function public.pos_customer_pay_v2(p_token uuid, p_customer_id uuid, p_amount bigint, p_note text, p_method text, p_op_id text) to anon;
 grant execute on function public.pos_customer_pay_v2(p_token uuid, p_customer_id uuid, p_amount bigint, p_note text, p_method text, p_op_id text) to authenticated;
 grant execute on function public.pos_customer_pay_v2(p_token uuid, p_customer_id uuid, p_amount bigint, p_note text, p_method text, p_op_id text) to service_role;
-grant execute on function public.pos_customer_save_impl(p_token uuid, p_payload jsonb) to anon;
-grant execute on function public.pos_customer_save_impl(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_customer_save_impl(p_token uuid, p_payload jsonb) to service_role;
 grant execute on function public.pos_customers(p_token uuid) to anon;
 grant execute on function public.pos_customers(p_token uuid) to authenticated;
 grant execute on function public.pos_customers(p_token uuid) to service_role;
-grant execute on function public.pos_customers_set_group() to anon;
-grant execute on function public.pos_customers_set_group() to authenticated;
 grant execute on function public.pos_customers_set_group() to service_role;
 grant execute on function public.pos_delete_sale(p_token uuid, p_payload jsonb) to anon;
 grant execute on function public.pos_delete_sale(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_delete_sale(p_token uuid, p_payload jsonb) to service_role;
-grant execute on function public.pos_delete_sale_impl(p_token uuid, p_payload jsonb) to anon;
-grant execute on function public.pos_delete_sale_impl(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_delete_sale_impl(p_token uuid, p_payload jsonb) to service_role;
 grant execute on function public.pos_device_register(p_token uuid, p_device_id text) to anon;
 grant execute on function public.pos_device_register(p_token uuid, p_device_id text) to authenticated;
@@ -4608,8 +4737,6 @@ grant execute on function public.pos_device_register(p_token uuid, p_device_id t
 grant execute on function public.pos_exchange(p_token uuid, p_payload jsonb, p_approval uuid) to anon;
 grant execute on function public.pos_exchange(p_token uuid, p_payload jsonb, p_approval uuid) to authenticated;
 grant execute on function public.pos_exchange(p_token uuid, p_payload jsonb, p_approval uuid) to service_role;
-grant execute on function public.pos_exchange_impl(p_token uuid, p_payload jsonb, p_approval uuid) to anon;
-grant execute on function public.pos_exchange_impl(p_token uuid, p_payload jsonb, p_approval uuid) to authenticated;
 grant execute on function public.pos_exchange_impl(p_token uuid, p_payload jsonb, p_approval uuid) to service_role;
 grant execute on function public.pos_exchange_v2(p_token uuid, p_payload jsonb, p_approval uuid) to anon;
 grant execute on function public.pos_exchange_v2(p_token uuid, p_payload jsonb, p_approval uuid) to authenticated;
@@ -4647,8 +4774,6 @@ grant execute on function public.pos_printer_save(p_token uuid, p_payload jsonb)
 grant execute on function public.pos_product_upsert(p_token uuid, p_payload jsonb) to anon;
 grant execute on function public.pos_product_upsert(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_product_upsert(p_token uuid, p_payload jsonb) to service_role;
-grant execute on function public.pos_product_upsert_impl(p_token uuid, p_payload jsonb) to anon;
-grant execute on function public.pos_product_upsert_impl(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_product_upsert_impl(p_token uuid, p_payload jsonb) to service_role;
 grant execute on function public.pos_products(p_token uuid) to anon;
 grant execute on function public.pos_products(p_token uuid) to authenticated;
@@ -4695,14 +4820,10 @@ grant execute on function public.pos_report_supplier_balances(p_token uuid) to s
 grant execute on function public.pos_restore_sale(p_token uuid, p_payload jsonb) to anon;
 grant execute on function public.pos_restore_sale(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_restore_sale(p_token uuid, p_payload jsonb) to service_role;
-grant execute on function public.pos_restore_sale_impl(p_token uuid, p_payload jsonb) to anon;
-grant execute on function public.pos_restore_sale_impl(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_restore_sale_impl(p_token uuid, p_payload jsonb) to service_role;
 grant execute on function public.pos_return(p_token uuid, p_payload jsonb, p_approval uuid) to anon;
 grant execute on function public.pos_return(p_token uuid, p_payload jsonb, p_approval uuid) to authenticated;
 grant execute on function public.pos_return(p_token uuid, p_payload jsonb, p_approval uuid) to service_role;
-grant execute on function public.pos_return_impl(p_token uuid, p_payload jsonb, p_approval uuid) to anon;
-grant execute on function public.pos_return_impl(p_token uuid, p_payload jsonb, p_approval uuid) to authenticated;
 grant execute on function public.pos_return_impl(p_token uuid, p_payload jsonb, p_approval uuid) to service_role;
 grant execute on function public.pos_role_delete(p_token uuid, p_role_id uuid) to anon;
 grant execute on function public.pos_role_delete(p_token uuid, p_role_id uuid) to authenticated;
@@ -4719,23 +4840,15 @@ grant execute on function public.pos_sale(p_token uuid, p_payload jsonb) to serv
 grant execute on function public.pos_sale_by_no(p_token uuid, p_invoice_no integer) to anon;
 grant execute on function public.pos_sale_by_no(p_token uuid, p_invoice_no integer) to authenticated;
 grant execute on function public.pos_sale_by_no(p_token uuid, p_invoice_no integer) to service_role;
-grant execute on function public.pos_sale_impl(p_token uuid, p_payload jsonb) to anon;
-grant execute on function public.pos_sale_impl(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_sale_impl(p_token uuid, p_payload jsonb) to service_role;
 grant execute on function public.pos_shift_close(p_token uuid, p_payload jsonb) to anon;
 grant execute on function public.pos_shift_close(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_shift_close(p_token uuid, p_payload jsonb) to service_role;
-grant execute on function public.pos_shift_close_impl(p_token uuid, p_payload jsonb) to anon;
-grant execute on function public.pos_shift_close_impl(p_token text, p_payload jsonb) to anon;
-grant execute on function public.pos_shift_close_impl(p_token text, p_payload jsonb) to authenticated;
-grant execute on function public.pos_shift_close_impl(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_shift_close_impl(p_token text, p_payload jsonb) to service_role;
 grant execute on function public.pos_shift_close_impl(p_token uuid, p_payload jsonb) to service_role;
 grant execute on function public.pos_shift_open(p_token uuid, p_payload jsonb) to anon;
 grant execute on function public.pos_shift_open(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_shift_open(p_token uuid, p_payload jsonb) to service_role;
-grant execute on function public.pos_shift_open_impl(p_token uuid, p_payload jsonb) to anon;
-grant execute on function public.pos_shift_open_impl(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_shift_open_impl(p_token uuid, p_payload jsonb) to service_role;
 grant execute on function public.pos_stock_batches(p_token uuid, p_product uuid) to anon;
 grant execute on function public.pos_stock_batches(p_token uuid, p_product uuid) to authenticated;
@@ -4755,10 +4868,6 @@ grant execute on function public.pos_store_recover(p_code text, p_recovery text,
 grant execute on function public.pos_store_update(p_token uuid, p_payload jsonb) to anon;
 grant execute on function public.pos_store_update(p_token uuid, p_payload jsonb) to authenticated;
 grant execute on function public.pos_store_update(p_token uuid, p_payload jsonb) to service_role;
-grant execute on function public.pos_store_update_impl(p_token text, p_payload jsonb) to anon;
-grant execute on function public.pos_store_update_impl(p_token uuid, p_payload jsonb) to anon;
-grant execute on function public.pos_store_update_impl(p_token uuid, p_payload jsonb) to authenticated;
-grant execute on function public.pos_store_update_impl(p_token text, p_payload jsonb) to authenticated;
 grant execute on function public.pos_store_update_impl(p_token text, p_payload jsonb) to service_role;
 grant execute on function public.pos_store_update_impl(p_token uuid, p_payload jsonb) to service_role;
 grant execute on function public.pos_supplier_detail(p_token uuid, p_supplier uuid) to anon;
@@ -4788,8 +4897,6 @@ grant execute on function public.pos_transfers_list(p_token uuid) to service_rol
 grant execute on function public.pos_user_add(p_token uuid, p_name text, p_role text, p_pin text) to anon;
 grant execute on function public.pos_user_add(p_token uuid, p_name text, p_role text, p_pin text) to authenticated;
 grant execute on function public.pos_user_add(p_token uuid, p_name text, p_role text, p_pin text) to service_role;
-grant execute on function public.pos_user_add_impl(p_token uuid, p_name text, p_role text, p_pin text) to anon;
-grant execute on function public.pos_user_add_impl(p_token uuid, p_name text, p_role text, p_pin text) to authenticated;
 grant execute on function public.pos_user_add_impl(p_token uuid, p_name text, p_role text, p_pin text) to service_role;
 grant execute on function public.pos_user_login(p_token uuid, p_user_id uuid, p_pin text) to anon;
 grant execute on function public.pos_user_login(p_token uuid, p_user_id uuid, p_pin text) to authenticated;
@@ -4812,39 +4919,15 @@ grant execute on function public.pos_verify_manager(p_token uuid, p_pin text, p_
 grant execute on function public.pos_void(p_token uuid, p_payload jsonb, p_approval uuid) to anon;
 grant execute on function public.pos_void(p_token uuid, p_payload jsonb, p_approval uuid) to authenticated;
 grant execute on function public.pos_void(p_token uuid, p_payload jsonb, p_approval uuid) to service_role;
-grant execute on function public.pos_void_impl(p_token uuid, p_payload jsonb, p_approval uuid) to anon;
-grant execute on function public.pos_void_impl(p_token uuid, p_payload jsonb, p_approval uuid) to authenticated;
 grant execute on function public.pos_void_impl(p_token uuid, p_payload jsonb, p_approval uuid) to service_role;
-grant execute on function public.products_category_sync() to anon;
-grant execute on function public.products_category_sync() to authenticated;
 grant execute on function public.products_category_sync() to service_role;
-grant execute on function public.promo_apply(p_store uuid, p_lines jsonb, p_at timestamp with time zone) to anon;
-grant execute on function public.promo_apply(p_store uuid, p_lines jsonb, p_at timestamp with time zone) to authenticated;
 grant execute on function public.promo_apply(p_store uuid, p_lines jsonb, p_at timestamp with time zone) to service_role;
-grant execute on function public.require_perm(p_token uuid, p_perm text) to anon;
-grant execute on function public.require_perm(p_token uuid, p_perm text) to authenticated;
 grant execute on function public.require_perm(p_token uuid, p_perm text) to service_role;
-grant execute on function public.require_session(p_token uuid) to anon;
-grant execute on function public.require_session(p_token uuid) to authenticated;
 grant execute on function public.require_session(p_token uuid) to service_role;
-grant execute on function public.sale_items_batch_sync() to anon;
-grant execute on function public.sale_items_batch_sync() to authenticated;
 grant execute on function public.sale_items_batch_sync() to service_role;
-grant execute on function public.sales_shift_guard() to anon;
-grant execute on function public.sales_shift_guard() to authenticated;
 grant execute on function public.sales_shift_guard() to service_role;
-grant execute on function public.seed_store_roles(p_store uuid) to anon;
-grant execute on function public.seed_store_roles(p_store uuid) to authenticated;
 grant execute on function public.seed_store_roles(p_store uuid) to service_role;
-grant execute on function public.stock_move_from_sale_item() to anon;
-grant execute on function public.stock_move_from_sale_item() to authenticated;
 grant execute on function public.stock_move_from_sale_item() to service_role;
-grant execute on function public.subscription_active(p_store uuid) to anon;
-grant execute on function public.subscription_active(p_store uuid) to authenticated;
 grant execute on function public.subscription_active(p_store uuid) to service_role;
-grant execute on function public.supplier_balance(p_store uuid, p_supplier uuid) to anon;
-grant execute on function public.supplier_balance(p_store uuid, p_supplier uuid) to authenticated;
 grant execute on function public.supplier_balance(p_store uuid, p_supplier uuid) to service_role;
-grant execute on function public.supplier_invoice_paid(p_invoice uuid) to anon;
-grant execute on function public.supplier_invoice_paid(p_invoice uuid) to authenticated;
 grant execute on function public.supplier_invoice_paid(p_invoice uuid) to service_role;

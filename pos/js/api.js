@@ -49,7 +49,10 @@ async function sbRpc(name, body, opts){
     try { var j = JSON.parse(text); msg = j.message || j.error_description || j.error || text; } catch(e){}
     throw new Error(msg || ("HTTP "+res.status));
   }
-  try { return JSON.parse(text); } catch(e){ return null; }
+  try { var _j = JSON.parse(text);
+    if(_j && _j.ok === false && _j.error) throw new Error(_j.error);
+    return _j;
+  } catch(e){ if(e && e.message && !/JSON|Unexpected/.test(e.message)) throw e; return null; }
 }
 
 
@@ -441,7 +444,8 @@ async function flushOutbox(silent){
       }
       if(row.waiting){ row.waiting = null; await dbPut("outbox", row); }
       try {
-        if(row.kind==="customer_save") await sbRpc("pos_customer_save_impl", {p_token:S.sbToken, p_payload:row.payload});
+        if(row.kind==="customer_save") await sbRpc("pos_customer_save", {p_token:S.sbToken, p_payload:row.payload})
+        .catch(function(e){ if(/pos_customer_save|schema cache|Could not find/i.test(String(e&&e.message||e))) return sbRpc("pos_customer_save_impl", {p_token:S.sbToken, p_payload:row.payload}); throw e; });
         else if(row.kind==="customer_payment") await sbRpc("pos_customer_pay_v2", {p_token:S.sbToken, p_customer_id:row.payload.customer_id, p_amount:row.payload.amount, p_note:row.payload.note||null, p_method:row.payload.method||"cash", p_op_id:row.payload.op_id||row.id||null});
         else if(row.kind==="sale"){ var sres = await sbRpc("pos_sale", {p_token:S.sbToken, p_payload:row.payload}); try{ await adoptInvoiceNo(row, sres); }catch(e){} }
         else if(row.kind==="return"){ var rres = await sbRpc("pos_return", {p_token:S.sbToken, p_payload:row.payload, p_approval:normApproval(row.payload.approval||drainApproval||null, row.ref_id)}); try{ await adoptInvoiceNo(row, rres); }catch(e){} }
