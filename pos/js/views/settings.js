@@ -300,7 +300,6 @@ function renderSettings(){
   renderBackupPanel();
   renderRegistersPanel().catch(function(){});
   renderPayMethodsPanel().catch(function(){});
-  renderFxPanel().catch(function(){});
   renderSupplierPayMethodsPanel().catch(function(){});
 }
 
@@ -518,52 +517,6 @@ async function renderSupplierPayMethodsPanel(){
     });
   }
   draw();
-}
-
-/* ------------------- العملة التانية ------------------- */
-async function renderFxPanel(){
-  await PM.loadFx();
-  var host = $("view-settings");
-  if(!host) return;
-  var card = $("fxPanel");
-  if(!card){
-    card = document.createElement("div");
-    card.id = "fxPanel";
-    card.className = "card";
-    card.style.marginBottom = "16px";
-    host.appendChild(card);
-  }
-  var f = PM.fx();
-  card.innerHTML = '<h3 style="margin-top:0">العملة التانية</h3>'
-    + '<p class="hint-line">الجنيه هو عملة الأساس دايماً: الأسعار والإجمالي والتقارير بالجنيه. لو فعّلت عملة تانية، الإجمالي هيظهر بيها جنب الجنيه في الكاشير وعلى الإيصال، والعميل يقدر يدفع نقدي بيها وبتتحوّل لجنيه بسعر الصرف ده عشان حساب الباقي (الباقي بيترجع بالجنيه). الإعدادات دي على الجهاز ده للمحل الحالي.</p>'
-    + '<label style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><input type="checkbox" id="fxEnabled"'+(f.enabled?" checked":"")+' /> تفعيل العملة التانية</label>'
-    + '<div class="form-grid">'
-    + '<div><label for="fxCode">كود العملة</label><input id="fxCode" value="'+esc(f.code)+'" maxlength="8" dir="ltr" placeholder="USD" /></div>'
-    + '<div><label for="fxName">اسم العملة</label><input id="fxName" value="'+esc(f.name)+'" maxlength="40" placeholder="دولار أمريكي" /></div>'
-    + '<div><label for="fxSymbol">الرمز</label><input id="fxSymbol" value="'+esc(f.symbol)+'" maxlength="8" placeholder="$" /></div>'
-    + '<div><label for="fxRate">سعر الصرف (جنيه لكل وحدة)</label><input id="fxRate" type="number" min="0" step="0.0001" dir="ltr" value="'+(f.rate>0?f.rate:"")+'" placeholder="50" /></div>'
-    + '</div>'
-    + '<div class="mini" id="fxPreview" style="margin-top:8px"></div>'
-    + '<div class="toolbar" style="margin-top:10px"><button type="button" class="btn-green btn-sm" id="fxSave">حفظ إعدادات العملة</button></div>';
-  function preview(){
-    var rate = parseFloat($("fxRate").value) || 0;
-    var el = $("fxPreview"); if(!el) return;
-    el.textContent = rate > 0
-      ? ("مثال: ١٠٠٠ ج = " + (1000/rate).toLocaleString("ar-EG",{minimumFractionDigits:2,maximumFractionDigits:2}) + " " + ($("fxSymbol").value.trim() || $("fxCode").value.trim() || ""))
-      : "اكتب سعر الصرف عشان العملة تشتغل.";
-  }
-  ["fxRate","fxSymbol","fxCode"].forEach(function(id){ var el = $(id); if(el) el.addEventListener("input", preview); });
-  preview();
-  $("fxSave").addEventListener("click", async function(){
-    var cfg = { enabled:$("fxEnabled").checked, code:$("fxCode").value, name:$("fxName").value,
-                symbol:$("fxSymbol").value, rate:parseFloat($("fxRate").value) || 0 };
-    if(cfg.enabled && !(cfg.rate > 0)){ toast("اكتب سعر صرف أكبر من صفر عشان تفعّل العملة التانية."); return; }
-    if(cfg.enabled && !cfg.code.trim()){ toast("اكتب كود العملة (زي USD)."); return; }
-    await PM.saveFx(cfg);
-    try{ renderCart(); }catch(e){}
-    toast(cfg.enabled ? "اتفعّلت العملة التانية: " + PM.fxLabel() : "اتحفظت إعدادات العملة (مش مفعّلة).");
-    renderFxPanel().catch(function(){});
-  });
 }
 
 export { renderSettings };

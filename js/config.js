@@ -2,7 +2,7 @@
 /* ------------------------- الحالة ------------------------- */
 
 // رقم إصدار الكاشير — بيتغيّر مع كل نشرة، ولازم يطابق BUILD في sw.js
-var APP_VERSION = "2026-12-19.48";
+var APP_VERSION = "2026-12-19.49";
 
 var DEFAULT_CFG = {
   /* باركود الميزان: إعدادات جهاز محلية بتتحفظ مع cfg وبتتعدّل من الإعدادات */
@@ -49,9 +49,4 @@ function can(perm){
   return !!(S.user && S.user.role==="manager");
 }
 
-/* العملة التانية (اختيارية): الجنيه هو الأساس دايماً، ودي بس للعرض والدفع النقدي
-   بعملة تانية بسعر صرف يدوي. الإعدادات الفعلية بتتحفظ على الجهاز لكل محل
-   (paymethods.js) — دي القيم الافتراضية بس. rate = جنيه لكل وحدة واحدة. */
-var DEFAULT_FX = { enabled:false, code:"USD", name:"دولار أمريكي", symbol:"$", rate:0 };
-
-export { APP_VERSION, DEFAULT_CFG, DEFAULT_FX, S, can };
+export { APP_VERSION, DEFAULT_CFG, S, can };
