@@ -451,7 +451,8 @@ create table if not exists public.stores (
   loyalty_earn_per bigint not null default 0,
   loyalty_point_value bigint not null default 0,
   branch_group_id uuid,
-  branch_name text
+  branch_name text,
+  logo text
 );
 
 create table if not exists public.supplier_invoices (
@@ -3682,7 +3683,7 @@ begin
     'store', jsonb_build_object(
       'id', s.id, 'code', s.code, 'name', s.name, 'address', s.address, 'phone', s.phone,
       'tax_reg_no', s.tax_reg_no, 'register_id', s.register_id, 'vat_bp', s.vat_bp, 'vat_mode', s.vat_mode,
-      'scale_mode', s.scale_mode, 'qr_payload', s.qr_payload, 'invoice_start', s.invoice_start,
+      'scale_mode', s.scale_mode, 'qr_payload', s.qr_payload, 'logo', s.logo, 'invoice_start', s.invoice_start,
       'subscription_type', s.subscription_type, 'subscription_ends_at', s.subscription_ends_at,
       'loyalty_earn_per', coalesce(s.loyalty_earn_per, 0), 'loyalty_point_value', coalesce(s.loyalty_point_value, 0)),
     'users', v_users);
@@ -3754,6 +3755,9 @@ begin
   perform set_config('app.store_id', v_store::text, true);
   v_earn := coalesce((p_payload->>'loyalty_earn_per')::bigint, -1);
   v_val  := coalesce((p_payload->>'loyalty_point_value')::bigint, -1);
+  if p_payload ? 'logo' and length(coalesce(p_payload->>'logo','')) > 300000 then
+    raise exception 'شعار المحل كبير أوي' using errcode = '22023';
+  end if;
   update public.stores set
     name = coalesce(p_payload->>'name', name),
     address = coalesce(p_payload->>'address', address),
@@ -3764,6 +3768,7 @@ begin
     vat_mode = coalesce(p_payload->>'vat_mode', vat_mode),
     scale_mode = coalesce(p_payload->>'scale_mode', scale_mode),
     qr_payload = coalesce(p_payload->>'qr_payload', qr_payload),
+    logo = case when p_payload ? 'logo' then nullif(p_payload->>'logo', '') else logo end,
     loyalty_earn_per = case when v_earn >= 0 then v_earn else loyalty_earn_per end,
     loyalty_point_value = case when v_val >= 0 then v_val else loyalty_point_value end
   where id = v_store;

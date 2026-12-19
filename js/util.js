@@ -255,3 +255,72 @@ export function csvCell(v){
   if(/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
   return s;
 }
+
+/* ===================== أقسام الشاشات (زي الإعدادات) =====================
+   تنقّل فوق الشاشة، قسم واحد باين، والاختيار بيتفتكر على الجهاز.
+   الاستخدام: ensureSections(hostEl, "inv", [{id:"items",label:"الأصناف"},...])
+   بيرجع {host(id), show(id), current()} — host(id) هو العنصر اللي
+   اللوحات بتتحط جواه. آمن يتنده كل مرة (مش بيكرر التنقّل). */
+export function ensureSections(host, key, sections){
+  if(!host) return null;
+  var navId = key + "SecNav";
+  function secEl(id){ return document.getElementById(key + "Sec-" + id); }
+  function show(id){
+    if(!sections.some(function(s){ return s.id === id; })) id = sections[0].id;
+    try{ localStorage.setItem("pos_section_" + key, id); }catch(e){}
+    sections.forEach(function(s){
+      var sec = secEl(s.id);
+      if(sec) sec.classList.toggle("hidden", s.id !== id);
+    });
+    host.querySelectorAll("[data-secbtn]").forEach(function(b){
+      var on = b.getAttribute("data-secbtn") === id;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    return id;
+  }
+  if(!document.getElementById(navId)){
+    var nav = document.createElement("div");
+    nav.id = navId;
+    nav.className = "settings-nav";
+    nav.setAttribute("role", "group");
+    nav.innerHTML = sections.map(function(s){
+      return '<button type="button" class="settings-nav-btn" data-secbtn="'+s.id+'" aria-pressed="false">'+s.label+'</button>';
+    }).join("");
+    host.insertBefore(nav, host.firstChild);
+    sections.forEach(function(s){
+      var sec = document.createElement("div");
+      sec.id = key + "Sec-" + s.id;
+      sec.className = "settings-section";
+      host.appendChild(sec);
+    });
+    nav.querySelectorAll("[data-secbtn]").forEach(function(b){
+      b.addEventListener("click", function(){ show(b.getAttribute("data-secbtn")); });
+    });
+    var saved = null;
+    try{ saved = localStorage.getItem("pos_section_" + key); }catch(e){}
+    show(saved || sections[0].id);
+  }
+  return {
+    host: function(id){ return secEl(id) || host; },
+    show: show,
+    current: function(){
+      var cur = sections[0].id;
+      sections.forEach(function(s){ var e = secEl(s.id); if(e && !e.classList.contains("hidden")) cur = s.id; });
+      return cur;
+    }
+  };
+}
+
+/* خانة كمية بالقطع: مربع إدخال بس، من غير أسهم طالع/نازل،
+   وما تتغيرش بscroll الماوس ولا بأسهم الكيبورد. */
+export function plainQtyInput(el){
+  if(!el) return el;
+  el.classList.add("qty-plain");
+  el.setAttribute("inputmode", "numeric");
+  el.addEventListener("wheel", function(e){ e.preventDefault(); }, { passive:false });
+  el.addEventListener("keydown", function(e){
+    if(e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();
+  });
+  return el;
+}

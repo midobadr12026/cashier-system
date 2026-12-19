@@ -1,6 +1,6 @@
 import { isCloud, loadProducts, sbRpc } from "../api.js";
 import { S, can } from "../config.js";
-import { $, PAGE_SIZE, esc, fmtP, fmtPnum, isoDay, pageState, paintPaged, parseQty, qtyLabel, toast } from "../util.js";
+import { $, PAGE_SIZE, ensureSections, esc, fmtP, fmtPnum, isoDay, pageState, paintPaged, parseQty, plainQtyInput, qtyLabel, toast } from "../util.js";
 import { prodById, renderProducts } from "./cashier.js";
 
 
@@ -13,6 +13,60 @@ var trLines = [];
 
 function online(){ return isCloud() && !!S.sbToken && navigator.onLine; }
 function note(m){ $("stkNote").innerHTML = m ? '<div class="notice">'+esc(m)+'</div>' : ""; }
+
+/* أقسام الشاشة: تسجيل حركة / سجل الحركات، قسم واحد باين والاختيار
+   بيتفتكر على الجهاز. الكروت الثابتة في index.html بتتنقل لقسمها أول
+   مرة (زي الإعدادات): نموذج الحركة والتشغيلات والتحويل لفرع تاني مع
+   «تسجيل حركة»، وجدول السجل مع «سجل الحركات». */
+var stkSections = null;
+function ensureStockLayout(){
+  var host = $("view-stock");
+  if(!host) return;
+  stkSections = ensureSections(host, "stock", [
+    { id:"register", label:"تسجيل حركة" },
+    { id:"log", label:"سجل الحركات" }
+  ]);
+  if(host.dataset.stkMoved) return;
+  host.dataset.stkMoved = "1";
+  function moveCard(elId, secId){
+    var el = $(elId);
+    if(!el) return;
+    var card = el.closest(".card") || el;
+    card.style.maxWidth = "100%";
+    stkSections.host(secId).appendChild(card);
+  }
+  moveCard("stkMoveForm", "register");
+  moveCard("stkBatches", "register");
+  moveCard("trSave", "register");   /* تحويل لفرع تاني */
+  moveCard("stkMoves", "log");
+  /* الشبكة اللي كانت شايلة أول كرتين بقت فاضية: نشيلها عشان ما تعملش
+     مسافة ولا سكرول أفقي على الموبايل */
+  host.querySelectorAll(".grid").forEach(function(g){ if(!g.children.length) g.remove(); });
+}
+
+/* كمية حركة المخزون بالقطع بس (حتى للأصناف اللي بتتوزن): عدد صحيح،
+   من غير أسهم ولا تغيير بالسكرول، والافتراضي قطعة واحدة. */
+function setupStkQty(){
+  var el = $("stkQty");
+  if(!el) return;
+  el.setAttribute("step", "1");
+  el.setAttribute("min", "1");
+  if(!el.dataset.plainQty){ el.dataset.plainQty = "1"; plainQtyInput(el); }
+  var lab = document.querySelector('label[for="stkQty"]');
+  if(lab) lab.textContent = "الكمية (بالقطع)";
+  if(!String(el.value || "").trim()) el.value = "1";
+}
+
+/* بيرجع عدد القطع أو null لو المدخل مش عدد صحيح أكبر من صفر
+   (بيقبل الأرقام العربية ٠١٢٣ كمان). */
+function parsePieces(v){
+  var s = String(v == null ? "" : v).trim()
+    .replace(/[٠-٩]/g, function(d){ return "٠١٢٣٤٥٦٧٨٩".indexOf(d); })
+    .replace(/[۰-۹]/g, function(d){ return "۰۱۲۳۴۵۶۷۸۹".indexOf(d); });
+  if(!/^\d+$/.test(s)) return null;
+  var n = parseInt(s, 10);
+  return n > 0 ? n : null;
+}
 
 function renderPick(){
   var q = ($("stkSearch").value||"").trim();
@@ -64,8 +118,9 @@ $("stkMoveForm").addEventListener("submit", async function(e){
   if(!online()) return toast("حركة المخزون بتحتاج اتصال بالإنترنت.");
   if(!picked) return toast("اختار الصنف الأول");
   var kind = $("stkKind").value;
-  var milli = parseQty($("stkQty").value);
-  if(milli<=0) return toast("اكتب كمية صحيحة");
+  var pieces = parsePieces($("stkQty").value);
+  if(pieces===null) return toast("الكمية بالقطع بس — اكتب عدد صحيح أكبر من صفر، من غير كسور.");
+  var milli = pieces * 1000;
   var reason = $("stkReason").value.trim();
   if((kind==="waste"||kind==="adjust_out") && !reason) return toast("لازم تكتب السبب");
   try{
@@ -73,7 +128,7 @@ $("stkMoveForm").addEventListener("submit", async function(e){
       product_id: picked.id, kind: kind, milli: milli, reason: reason || null,
       note: $("stkNoteField").value.trim() || null } });
     toast("اتسجلت الحركة — الرصيد بقى "+qtyLabel(r.stock_milli, picked.unit));
-    $("stkQty").value=""; $("stkReason").value=""; $("stkNoteField").value="";
+    $("stkQty").value="1"; $("stkReason").value=""; $("stkNoteField").value="";
     await loadProducts(); renderProducts();
     await selectProduct(picked.id);
     await loadMoves();
@@ -197,6 +252,8 @@ function fmtN0(n){ return String(n||0); }
 
 
 async function renderStockView(){
+  ensureStockLayout();
+  setupStkQty();
   if(!can("inventory_edit")){
     note("مالكش صلاحية حركة المخزون.");
     return;
@@ -208,7 +265,6 @@ async function renderStockView(){
   note("");
   renderBatches();
   await loadMoves();
-  await loadExpiry();
   await loadTransfers();
   renderTrLines();
 }

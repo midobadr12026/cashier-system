@@ -559,6 +559,46 @@ async function runSuite(root) {
     const printSrc = fs.readFileSync(js("print.js"), "utf8");
     assert.ok(printSrc.includes('$("setSec-store")'), "print panel in المحل والفاتورة");
   });
+  await test(L + "store logo: upload panel, resize cap, prints on receipt", () => {
+    const src = fs.readFileSync(js("views", "settings.js"), "utf8");
+    assert.ok(src.includes('settingsHost("store")') && src.includes("renderLogoPanel"), "logo panel in المحل والفاتورة");
+    assert.ok(src.includes('accept="image/*"'), "image file picker");
+    assert.ok(src.includes("LOGO_MAX_DIM = 400"), "logo resized to max 400px");
+    assert.ok(src.includes("LOGO_MAX_BYTES = 180 * 1024"), "logo size capped ~180KB");
+    assert.ok(src.includes('logo:""'), "logo removable");
+    assert.ok(src.includes("saveStoreRecord"), "logo saved with store record (syncs)");
+    const rc = fs.readFileSync(js("receipt.js"), "utf8");
+    assert.ok(rc.includes('class="store-logo"') && rc.includes("store.logo"), "logo printed at receipt top");
+    const css = fs.readFileSync(path.join(root.dir, "css", "app.css"), "utf8");
+    assert.ok(css.includes(".receipt-v2 .store-logo"), "logo centered with fixed height for raster measure");
+  });
+
+  await test(L + "build60 sections: inventory/reports/stock/purchases + users delete + roles compact", () => {
+    const util = fs.readFileSync(js("util.js"), "utf8");
+    assert.ok(util.includes("export function ensureSections"), "shared sections helper");
+    assert.ok(util.includes("pos_section_"), "section remembered per device");
+    assert.ok(util.includes("export function plainQtyInput"), "plain qty helper");
+    const inv = fs.readFileSync(js("views", "inventory.js"), "utf8");
+    assert.ok(inv.includes('ensureSections') && inv.includes('"inv"'), "inventory sections");
+    assert.ok(inv.includes("الأصناف") && inv.includes("الأقسام"), "inventory tabs labelled");
+    const rep = fs.readFileSync(js("views", "reports.js"), "utf8");
+    assert.ok(rep.includes('"reports"'), "reports sections");
+    assert.ok(rep.includes("فواتير المبيعات"), "invoices section");
+    assert.ok(rep.includes("activeMethods"), "cards from configured methods only");
+    const usr = fs.readFileSync(js("views", "users.js"), "utf8");
+    assert.ok(usr.includes("pos_user_delete"), "delete user RPC");
+    const stk = fs.readFileSync(js("views", "stock.js"), "utf8");
+    assert.ok(stk.includes("plainQtyInput"), "stock qty plain pieces input");
+    assert.ok(!stk.includes("loadExpiry"), "dead loadExpiry call removed");
+    assert.ok(stk.includes("تسجيل حركة") && stk.includes("سجل الحركات"), "stock sections");
+    const pur = fs.readFileSync(js("views", "purchases.js"), "utf8");
+    assert.ok(pur.includes("أمر شراء جديد") && pur.includes("استلام مباشر"), "purchases sections");
+    const rol = fs.readFileSync(js("views", "roles.js"), "utf8");
+    assert.ok(rol.includes("perm-grid") && rol.includes("data-rolebtn"), "roles compact grid + role tabs");
+    const css = fs.readFileSync(path.join(root.dir, "css", "app.css"), "utf8");
+    assert.ok(css.includes('input[type="checkbox"]{width:18px'), "checkbox normal small size");
+    assert.ok(css.includes("input.qty-plain"), "qty spinners hidden");
+  });
 
 }
 

@@ -1,7 +1,7 @@
 import { auditRecord, flushOutbox, isCloud, loadProducts, outboxPut, refreshPending, sbRpc } from "../api.js";
 import { S } from "../config.js";
 import { dbGet, dbPut, idbTx } from "../db.js";
-import { $, csvCell, esc, fmtN, fmtP, fmtPnum, normAr, parseMoney, parseQty, qtyLabel, toast, uid, unitLabel } from "../util.js";
+import { $, csvCell, ensureSections, esc, fmtN, fmtP, fmtPnum, normAr, parseMoney, parseQty, qtyLabel, toast, uid, unitLabel } from "../util.js";
 import { prodById, renderCats, renderProducts, addToCart } from "./cashier.js";
 import { printLabels } from "../print.js";
 
@@ -38,7 +38,7 @@ function renderCatTable(){
   }
   body.innerHTML = CATS.map(function(c){
     return '<tr><td><b>'+esc(c.name)+'</b></td><td>'+fmtN(c.products||0)+'</td>'
-      +'<td style="white-space:nowrap"><button class="btn-ghost btn-sm" data-catren="'+esc(c.id)+'">تعديل الاسم</button> '
+      +'<td><button class="btn-ghost btn-sm" data-catren="'+esc(c.id)+'">تعديل الاسم</button> '
       +'<button class="btn-ghost btn-sm" data-catdel="'+esc(c.id)+'">مسح</button></td></tr>';
   }).join("");
   var rs = body.querySelectorAll("[data-catren]");
@@ -133,37 +133,106 @@ function expiryState(p){ return null; }
 
 var INV_PAGE = 120;
 
-function invTab(which){
-  var items = $("invTabItems"), cats = $("invTabCats");
-  if(!items || !cats) return;
-  var showCats = which === "cats";
-  items.classList.toggle("hidden", showCats);
-  cats.classList.toggle("hidden", !showCats);
-  var bi = $("invTabBtnItems"), bc = $("invTabBtnCats");
-  if(bi){ bi.className = showCats ? "btn-ghost btn-sm" : "btn-green btn-sm"; }
-  if(bc){ bc.className = showCats ? "btn-green btn-sm" : "btn-ghost btn-sm"; }
-  if(showCats) renderCatTable();
+/* ------------------- أقسام شاشة المخزون -------------------
+   زي الإعدادات: تنقّل فوق، قسم واحد باين، والاختيار بيتفتكر على
+   الجهاز (pos_section_inv). الكروت الثابتة في index.html بتتنقل
+   لقسمها هنا أول مرة (من غير تعديل index.html، عشان نسخة pos
+   مختلفة)، واللوحات اللي بتترسم بالجافاسكربت (الاستيراد وطباعة
+   الباركود) بتتحط في قسم «الاستيراد والباركود» بـ invHost.
+   إضافة/تعديل صنف وتكويد منتج بيفضلوا في «الأصناف» (أزرار الشريط
+   فوق الجدول + النوافذ برّه الشاشة أصلاً). */
+var INV_SECTIONS = [
+  { id:"items", label:"الأصناف" },
+  { id:"cats",  label:"الأقسام" },
+  { id:"tools", label:"الاستيراد والباركود" }
+];
+var _invSections = null;
+
+function ensureInventoryLayout(){
+  var host = $("view-inventory");
+  if(!host) return null;
+  _invSections = ensureSections(host, "inv", INV_SECTIONS);
+  if(!_invSections) return null;
+  var nav = $("invSecNav");
+  if(nav){
+    nav.setAttribute("aria-label", "أقسام المخزون");
+    if(!nav._invWired){
+      nav._invWired = true;
+      nav.addEventListener("click", function(e){
+        var b = e.target.closest ? e.target.closest("[data-secbtn]") : null;
+        if(b && b.getAttribute("data-secbtn") === "cats"){
+          renderCatTable();
+          if(online()) loadCategories().then(function(){ renderCatTable(); fillCatSelect($("pfCat") ? $("pfCat").value || null : null); });
+        }
+      });
+    }
+  }
+  /* التنقّل القديم (invTabs) بيختفي وبيحل محله تنقّل الأقسام؛
+     العناصر بتفضل في الصفحة بمعرّفاتها زي ما هي. */
+  var oldTabs = $("invTabs");
+  if(oldTabs) oldTabs.classList.add("hidden");
+  function move(el, secId){
+    if(!el) return;
+    var target = _invSections.host(secId);
+    if(target && el.parentNode !== target) target.appendChild(el);
+  }
+  /* الكروت الثابتة: غلاف الأصناف (التنبيهات + جدول الأصناف والبحث
+     وأزرار الإضافة/التكويد) وغلاف الأقسام (كارت الأقسام). الظهور
+     بقى مسؤولية قسم الشاشة، فالغلافين نفسهم مش مخفيين. */
+  move($("invTabItems"), "items");
+  move($("invTabCats"), "cats");
+  if($("invTabItems")) $("invTabItems").classList.remove("hidden");
+  if($("invTabCats")) $("invTabCats").classList.remove("hidden");
+  /* اللوحات المرسومة بالجافاسكربت لو كانت اتعملت قبل تقسيم الشاشة */
+  move($("importPanel"), "tools");
+  move($("labelPanel"), "tools");
+  /* جدول الأقسام: من غير عرض أدنى يفرض سكرول أفقي على الموبايل */
+  var catTable = $("catBody") && $("catBody").closest ? $("catBody").closest("table") : null;
+  if(catTable) catTable.style.minWidth = "0";
+  return _invSections;
 }
 
-function renderInventory(){
-  renderLabelPanel().catch(function(){});
-  renderImportPanel().catch(function(){});
-  var card = $("catCard");
-  if(card) card.classList.toggle("hidden", !isCloud());
-  if(online()){
-    loadCategories().then(function(){ renderCatTable(); fillCatSelect($("pfCat").value||null); });
-  } else {
-    renderCatTable();
+function invHost(secId){
+  var secs = ensureInventoryLayout();
+  return secs ? secs.host(secId) : $("view-inventory");
+}
+
+/* توافق مع النداء القديم: invTab("items"|"cats") ودلوقتي "tools" كمان */
+function invTab(which){
+  var secs = ensureInventoryLayout();
+  if(!secs) return;
+  secs.show(which === "cats" ? "cats" : which === "tools" ? "tools" : "items");
+  if(which === "cats") renderCatTable();
+}
+
+/* opts.light: إعادة رسم جدول الأصناف بس (بحث/عرض المزيد) من غير
+   تنبيهات ولا تحميل أقسام من السيرفر مع كل حرف — البحث يفضل سريع
+   حتى مع ٥٠٠ صنف، والترقيم (INV_PAGE) زي ما هو. */
+function renderInventory(opts){
+  ensureInventoryLayout();
+  var light = !!(opts && opts.light);
+  if(!light){
+    renderImportPanel().catch(function(){});
+    renderLabelPanel().catch(function(){});
+    var card = $("catCard");
+    if(card) card.classList.toggle("hidden", !isCloud());
+    if(online()){
+      loadCategories().then(function(){ renderCatTable(); fillCatSelect($("pfCat").value||null); });
+    } else {
+      renderCatTable();
+    }
   }
-  var alerts = [];
-  S.products.forEach(function(p){
-    if((p.stock_milli||0)<=0) alerts.push({ cls:"", txt:"<b>"+esc(p.name)+"</b> نفد من المخزون تماماً." });
-    else if((p.stock_milli||0)<=(p.min_milli||0)) alerts.push({ cls:"warn", txt:"<b>"+esc(p.name)+"</b> قرب يخلص: المتبقي "+qtyLabel(p.stock_milli||0,p.unit)+"." });
-  });
-  $("alertsBox").innerHTML = alerts.length
-    ? '<div class="card" style="padding:14px 18px"><h3 style="margin:0 0 10px;font-size:16px">🔔 تنبيهات النواقص ('+fmtN(alerts.length)+')</h3>'
-      + alerts.map(function(a){ return '<div class="alert-item '+a.cls+'"><span>'+a.txt+'</span></div>'; }).join("") + '</div>'
-    : '<div class="card" style="padding:14px 18px">✅ مفيش تنبيهات — المخزون تمام.</div>';
+  if(!light){
+    var alerts = [];
+    S.products.forEach(function(p){
+      if((p.stock_milli||0)<=0) alerts.push({ cls:"", txt:"<b>"+esc(p.name)+"</b> نفد من المخزون تماماً." });
+      else if((p.stock_milli||0)<=(p.min_milli||0)) alerts.push({ cls:"warn", txt:"<b>"+esc(p.name)+"</b> قرب يخلص: المتبقي "+qtyLabel(p.stock_milli||0,p.unit)+"." });
+    });
+    $("alertsBox").innerHTML = alerts.length
+      ? '<div class="card" style="padding:14px 18px"><h3 style="margin:0 0 10px;font-size:16px">🔔 تنبيهات النواقص ('+fmtN(alerts.length)+')</h3>'
+        + alerts.map(function(a){ return '<div class="alert-item '+a.cls+'"><span>'+a.txt+'</span></div>'; }).join("") + '</div>'
+      : '<div class="card" style="padding:14px 18px">✅ مفيش تنبيهات — المخزون تمام.</div>';
+  }
   var q = ($("invSearch").value||"").trim();
   var nq = normAr(q);
   var all = S.products.filter(function(p){ return !nq || normAr(p.name).indexOf(nq)>=0 || normAr(p.barcode).indexOf(nq)>=0; });
@@ -188,11 +257,11 @@ function renderInventory(){
       + '<div class="mini" style="margin-top:6px">ظاهر '+fmtN(list.length)+' من '+fmtN(all.length)+' صنف</div></td>';
     $("invBody").appendChild(more);
     var mb = $("invMore");
-    if(mb) mb.addEventListener("click", function(){ window.__invShown = (window.__invShown||INV_PAGE) + INV_PAGE; renderInventory(); });
+    if(mb) mb.addEventListener("click", function(){ window.__invShown = (window.__invShown||INV_PAGE) + INV_PAGE; renderInventory({ light:true }); });
   }
-  var bs = document.querySelectorAll("[data-edit]");
+  var bs = $("invBody").querySelectorAll("[data-edit]");
   for(var i=0;i<bs.length;i++) bs[i].addEventListener("click", function(){ openProdModal(this.getAttribute("data-edit")); });
-  var lb = document.querySelectorAll("[data-label]");
+  var lb = $("invBody").querySelectorAll("[data-label]");
   for(var j=0;j<lb.length;j++) lb[j].addEventListener("click", function(){
     var p = prodById(this.getAttribute("data-label"));
     if(!p) return;
@@ -200,18 +269,7 @@ function renderInventory(){
   });
 }
 
-$("invSearch").addEventListener("input", function(){ window.__invShown = INV_PAGE; renderInventory(); });
-
-(function(){
-  var tabs = document.getElementById("invTabs");
-  if(!tabs || tabs._wired) return;
-  tabs._wired = true;
-  tabs.addEventListener("click", function(e){
-    var b = e.target.closest("[data-invtab]");
-    if(!b) return;
-    invTab(b.getAttribute("data-invtab"));
-  });
-})();
+$("invSearch").addEventListener("input", function(){ window.__invShown = INV_PAGE; renderInventory({ light:true }); });
 
 
 $("addProdBtn").addEventListener("click", function(){ openProdModal(null); });
@@ -568,10 +626,15 @@ async function impParseXlsx(buf){
 
 var IMP = { res:null, name:"" };
 
-function impOut(html){ var o = $("impOut"); if(o) o.innerHTML = html; }
+function impOut(html){
+  var o = $("impOut"); if(!o) return;
+  o.innerHTML = html;
+  /* جداول المعاينة من غير عرض أدنى يفرض سكرول أفقي على الموبايل */
+  o.querySelectorAll("table").forEach(function(t){ t.style.minWidth = "0"; });
+}
 
 async function renderImportPanel(){
-  var host = $("view-inventory");
+  var host = invHost("tools");
   if(!host) return;
   if($("importPanel")) return;
   var card = document.createElement("div");
@@ -714,7 +777,7 @@ async function impRun(){
 /* ===================== طباعة باركودات بالجملة ===================== */
 
 async function renderLabelPanel(){
-  var host = $("view-inventory");
+  var host = invHost("tools");
   if(!host) return;
   if($("labelPanel")) return;
   var cats = Array.from(new Set(S.products.map(function(p){ return p.category || "باقي"; })));

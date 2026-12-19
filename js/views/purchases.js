@@ -1,6 +1,6 @@
 import { flushOutbox, isCloud, loadProducts, sbRpc } from "../api.js";
 import { S, can } from "../config.js";
-import { $, esc, fmtP, fmtPnum, pageState, paintPaged, parseMoney, parseQty, qtyLabel, toast, uid, dateStr, timeStr, dateTimeStr } from "../util.js";
+import { $, ensureSections, esc, fmtP, fmtPnum, pageState, paintPaged, parseMoney, parseQty, qtyLabel, toast, uid, dateStr, timeStr, dateTimeStr } from "../util.js";
 import { prodById } from "./cashier.js";
 
 
@@ -14,6 +14,35 @@ var recOp = null;
 
 function online(){ return isCloud() && !!S.sbToken && navigator.onLine; }
 function note(m){ $("purNote").innerHTML = m ? '<div class="notice">'+esc(m)+'</div>' : ""; }
+
+/* أقسام الشاشة: أمر شراء جديد / أوامر الشراء / استلام مباشر، قسم واحد
+   باين والاختيار بيتفتكر على الجهاز. الكروت الثابتة في index.html
+   بتتنقل لقسمها أول مرة (زي الإعدادات) من غير ما الـ id أو التدفق
+   يتغير: لوحة استلام أمر الشراء مع «أوامر الشراء» عشان الاستلام
+   بيبدأ من زرار الاستلام اللي في القائمة. */
+var purSections = null;
+function ensurePurchasesLayout(){
+  var host = $("view-purchases");
+  if(!host) return;
+  purSections = ensureSections(host, "purchases", [
+    { id:"new", label:"أمر شراء جديد" },
+    { id:"orders", label:"أوامر الشراء" },
+    { id:"direct", label:"استلام مباشر" }
+  ]);
+  if(host.dataset.purMoved) return;
+  host.dataset.purMoved = "1";
+  function moveCard(elId, secId){
+    var el = $(elId);
+    if(!el) return;
+    var card = el.closest(".card") || el;
+    card.style.maxWidth = "100%";
+    purSections.host(secId).appendChild(card);
+  }
+  moveCard("poSave", "new");
+  moveCard("poBody", "orders");
+  moveCard("recPanel", "orders");
+  moveCard("dirConfirm", "direct");
+}
 
 async function loadSuppliers(){
   SUP = (await sbRpc("pos_suppliers_list", { p_token:S.sbToken })) || [];
@@ -131,6 +160,8 @@ async function startReceive(poId){
   recPO = po;
   recOp = uid();
   recLines = await fetchPoLines(poId);
+  ensurePurchasesLayout();
+  if(purSections) purSections.show("orders");
   $("recPanel").classList.remove("hidden");
   var _now = new Date().toISOString();
   $("recTitle").innerHTML = "استلام أمر شراء رقم " + esc(fmtPnum(po.po_no)) + " — " + esc(po.supplier_name)
@@ -258,6 +289,7 @@ $("dirConfirm").addEventListener("click", async function(){
 
 
 async function renderPurchasesView(){
+  ensurePurchasesLayout();
   if($("dirStamp")) $("dirStamp").textContent = "التاريخ " + dateStr(new Date()) + " · الساعة " + timeStr(new Date());
   if(!can("purchase_manage")){
     note("مالكش صلاحية المشتريات.");

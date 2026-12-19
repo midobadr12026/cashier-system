@@ -378,6 +378,98 @@ function renderScalePanel(){
 
 /* ===================== الإعدادات ===================== */
 
+
+/* ------------------- شعار المحل -------------------
+   الشعار بيتحفظ في سجل المحل نفسه (logo) فبيتزامن مع باقي بيانات
+   المحل على السيرفر وبيوصل لكل الأجهزة، وبيتطبع فوق الفاتورة.
+   الصورة بتتصغّر في المتصفح قبل الحفظ: أقصى ٤٠٠×٤٠٠ وحوالي ١٨٠ ك.ب. */
+var LOGO_MAX_DIM = 400, LOGO_MAX_BYTES = 180 * 1024, LOGO_MAX_INPUT = 8 * 1024 * 1024;
+
+async function saveStoreRecord(rec){
+  await dbPut("stores", rec);
+  S.store = rec;
+  if(isCloud()) await idbTx(["outbox"],"readwrite", function(t){ outboxPut(t,"store",Object.assign({},rec,{user_name:S.user?S.user.name:""}),rec.id); });
+  $("sideStoreName").textContent = rec.name;
+  renderCart(); renderShiftChip();
+  await refreshPending(); flushOutbox(true);
+}
+
+function logoDataUrl(img){
+  var scale = Math.min(1, LOGO_MAX_DIM / Math.max(img.naturalWidth, img.naturalHeight));
+  var w = Math.max(1, Math.round(img.naturalWidth * scale));
+  var h = Math.max(1, Math.round(img.naturalHeight * scale));
+  for(var attempt = 0; attempt < 4; attempt++){
+    var cv = document.createElement("canvas");
+    cv.width = w; cv.height = h;
+    var g = cv.getContext("2d");
+    g.drawImage(img, 0, 0, w, h);
+    var png = cv.toDataURL("image/png");
+    if(png.length <= LOGO_MAX_BYTES * 4 / 3) return png;
+    var g2 = cv.getContext("2d");
+    g2.globalCompositeOperation = "destination-over";
+    g2.fillStyle = "#fff"; g2.fillRect(0, 0, w, h);
+    var jpg = cv.toDataURL("image/jpeg", attempt === 0 ? 0.85 : 0.7);
+    if(jpg.length <= LOGO_MAX_BYTES * 4 / 3) return jpg;
+    w = Math.max(1, Math.round(w * 0.75)); h = Math.max(1, Math.round(h * 0.75));
+  }
+  return null;
+}
+
+function renderLogoPanel(){
+  var host = settingsHost("store");
+  if(!host) return;
+  var old = $("logoPanel");
+  if(old) old.remove();
+  if(!(S.user && S.user.role === "manager")) return;   /* تعديل بيانات المحل للمدير بس */
+  var card = document.createElement("div");
+  card.className = "card";
+  card.id = "logoPanel";
+  card.style.marginBottom = "16px";
+  var logo = S.store.logo || "";
+  card.innerHTML = '<h3 style="margin-top:0">شعار المحل</h3>'
+    + '<p class="hint-line">الشعار بيظهر فوق الفاتورة المطبوعة، وبيتحفظ مع بيانات المحل فبيوصل لكل الأجهزة. الصورة بتتصغّر تلقائياً قبل الحفظ.</p>'
+    + (logo
+        ? '<div style="text-align:center;padding:8px;background:#fff;border:1px solid var(--line);border-radius:8px;margin-bottom:10px"><img src="'+esc(logo)+'" alt="شعار المحل" style="height:80px;width:auto;max-width:80%;object-fit:contain" /></div>'
+        : '<p class="hint-line">مفيش شعار محفوظ لسه.</p>')
+    + '<div class="toolbar">'
+    + '<label class="btn-ghost btn-sm" style="cursor:pointer">'+(logo ? "تغيير الشعار" : "رفع شعار")
+    + '<input type="file" id="logoFile" accept="image/*" style="display:none" /></label>'
+    + (logo ? '<button type="button" class="btn-ghost btn-sm" id="logoRemoveBtn">حذف الشعار</button>' : '')
+    + '</div>';
+  host.appendChild(card);
+  $("logoFile").addEventListener("change", async function(){
+    var f = this.files && this.files[0];
+    this.value = "";
+    if(!f) return;
+    if(!/^image\//.test(f.type || "")){ toast("الملف ده مش صورة — اختار صورة الشعار."); return; }
+    if(f.size > LOGO_MAX_INPUT){ toast("الصورة كبيرة أوي — اختار صورة أصغر من ٨ ميجا."); return; }
+    var url = URL.createObjectURL(f);
+    try{
+      var img = await new Promise(function(res, rej){
+        var i = new Image();
+        i.onload = function(){ res(i); };
+        i.onerror = function(){ rej(new Error("bad")); };
+        i.src = url;
+      });
+      var data = logoDataUrl(img);
+      if(!data){ toast("مش قادر أصغّر الصورة دي — جرّب صورة أبسط أو أصغر."); return; }
+      await saveStoreRecord(Object.assign({}, S.store, { logo:data }));
+      renderLogoPanel();
+      toast("اتحفظ شعار المحل وهيتطبع فوق الفاتورة.");
+    }catch(e){
+      toast("مش قادر أقرأ الصورة دي — جرّب صورة تانية.");
+    }finally{
+      URL.revokeObjectURL(url);
+    }
+  });
+  var rm = $("logoRemoveBtn");
+  if(rm) rm.addEventListener("click", async function(){
+    await saveStoreRecord(Object.assign({}, S.store, { logo:"" }));
+    renderLogoPanel();
+    toast("اتحذف شعار المحل.");
+  });
+}
+
 function renderSettings(){
   ensureSettingsLayout();
   document.querySelectorAll(".tab[data-mode]").forEach(function(b){ b.classList.toggle("active", b.getAttribute("data-mode")===S.mode); });
@@ -397,6 +489,7 @@ function renderSettings(){
   $("pinUserId").innerHTML = S.users.map(function(u){ return '<option value="'+esc(u.id)+'">'+esc(u.name)+' — '+(u.role==="manager"?"مدير":"كاشير")+'</option>'; }).join("");
   if($("buildStamp")) $("buildStamp").innerHTML = 'إصدار <span class="ver" dir="ltr">' + APP_VERSION + "</span>";
   $("sbStatus").innerHTML = isCloud() ? '<div class="notice ok">مربوط بـ '+esc(S.cfg.sb_url)+'</div>' : "";
+  renderLogoPanel();
   renderPrintPanel();
   renderScalePanel();
   renderBackupPanel();
@@ -441,12 +534,7 @@ $("saveStoreBtn").addEventListener("click", async function(){
     loyalty_earn_per: Math.round((parseFloat($("stLoyaltyEarn").value)||0)*100),
     loyalty_point_value: Math.round((parseFloat($("stLoyaltyValue").value)||0)*100)
   });
-  await dbPut("stores", rec);
-  S.store = rec;
-  if(isCloud()) await idbTx(["outbox"],"readwrite", function(t){ outboxPut(t,"store",Object.assign({},rec,{user_name:S.user?S.user.name:""}),rec.id); });
-  $("sideStoreName").textContent = rec.name;
-  renderCart(); renderShiftChip();
-  await refreshPending(); flushOutbox(true);
+  await saveStoreRecord(rec);
   toast("اتحفظت بيانات المحل.");
 });
 
