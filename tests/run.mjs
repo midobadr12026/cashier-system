@@ -600,6 +600,17 @@ async function runSuite(root) {
     assert.ok(css.includes("input.qty-plain"), "qty spinners hidden");
   });
 
+  await test(L + "mobile tables: stacked cards, no letter-by-letter squeeze", () => {
+    const css = fs.readFileSync(path.join(root.dir, "css", "app.css"), "utf8");
+    const mobile = css.slice(css.lastIndexOf("@media (max-width:760px)"));
+    assert.ok(mobile.includes("grid-template-columns:minmax(0,1fr) minmax(0,1fr)"), "row becomes 2-col card grid");
+    assert.ok(mobile.includes("content:attr(data-label)"), "column label above value");
+    assert.ok(mobile.includes("word-break:normal"), "no letter-by-letter wrap");
+    assert.ok(!mobile.includes("overflow-wrap:anywhere"), "anywhere wrap removed on mobile tables");
+    const main = fs.readFileSync(js("main.js"), "utf8");
+    assert.ok(main.includes('setAttribute("data-label"'), "td labelled from th text");
+  });
+
 }
 
 for (const root of roots) await runSuite(root);

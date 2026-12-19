@@ -203,20 +203,31 @@ export { boot };
   }, 400);
 })();
 
-/* تعليم الجداول العريضة على الهاتف عشان يظهر تنبيه السحب */
+/* على الهاتف الجداول بتتعرض كروت مكدسة (CSS)، وكل خلية محتاجة عنوان
+   عمودها في data-label عشان يظهر فوق القيمة. بننسخ نص الـ th لكل td
+   في نفس العمود، وبنعيد التعليم دوريًا عشان الصفوف اللي بتترسم بعدين. */
 (function(){
-  function mark(){
-    var mobile = window.matchMedia("(max-width:760px)").matches;
-    var wraps = document.querySelectorAll(".table-wrap");
-    for(var i=0;i<wraps.length;i++){
-      var w = wraps[i], t = w.querySelector("table");
-      if(!t){ continue; }
-      var wide = t.scrollWidth > w.clientWidth + 4;
-      if(mobile && wide) w.setAttribute("data-scrollable","1"); else w.removeAttribute("data-scrollable");
+  function label(){
+    var tables = document.querySelectorAll("table");
+    for(var i=0;i<tables.length;i++){
+      var t = tables[i];
+      if(t.closest("#printArea,.preview-doc")) continue;
+      var heads = t.querySelectorAll("thead th");
+      if(!heads.length) continue;
+      var rows = t.querySelectorAll("tbody tr");
+      for(var r=0;r<rows.length;r++){
+        var cells = rows[r].children;
+        for(var c=0;c<cells.length;c++){
+          var td = cells[c];
+          if(td.tagName !== "TD") continue;
+          var txt = heads[c] ? heads[c].textContent.trim() : "";
+          if(td.getAttribute("data-label") !== txt) td.setAttribute("data-label", txt);
+        }
+      }
     }
   }
-  window.addEventListener("resize", function(){ setTimeout(mark,150); });
-  setInterval(mark, 1200);
+  label();
+  setInterval(label, 1200);
 })();
 
 /* إخفاء شريط التنقل قبل تسجيل الدخول (شاشات الدخول/التهيئة) */

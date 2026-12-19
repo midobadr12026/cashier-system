@@ -1103,3 +1103,47 @@ input[type="checkbox"]{width:18px;height:18px;min-height:0;padding:0;margin:0;fl
 .perm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:4px 14px}
 .perm-grid label{display:flex;align-items:center;gap:7px;font-size:13px;padding:4px 2px;cursor:pointer;min-width:0}
 .role-card{margin-bottom:12px}
+
+/* ---- الهاتف: الجداول كروت مكدسة بدل أعمدة مضغوطة ----
+   قاعدة السكرول الواحد شالت سكرول الجداول الأفقي وخلّت min-width صفر مع
+   overflow-wrap:anywhere، فجدول ٩ أعمدة اتضغط في ٤٠٠px والحروف نزلت حرف
+   حرف. الحل: كل صف يبقى كارت، والخلايا شبكة عمودين بعنوان العمود فوق
+   القيمة (data-label من main.js)، من غير سكرول أفقي للصفحة ولا للجدول. */
+@media (max-width:760px){
+  .table-wrap{overflow:visible;border:none;background:transparent}
+  .table-wrap[data-scrollable="1"]::before{content:none}
+  table:not(.preview-doc table){min-width:0;width:100%}
+  .main table,.modal table,.sheet table{display:block}
+  .main table thead,.modal table thead,.sheet table thead{display:none}
+  .main table tbody,.modal table tbody,.sheet table tbody{display:block}
+  .main table tbody tr,.modal table tbody tr,.sheet table tbody tr{
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:2px 14px;background:var(--surface);border:1px solid var(--line);
+    border-radius:12px;padding:10px 12px;margin-bottom:10px}
+  .main table td,.modal table td,.sheet table td{
+    display:block;border-top:none;padding:4px 0;min-width:0;
+    white-space:normal;word-break:normal;overflow-wrap:break-word;
+    font-size:13.5px;line-height:1.6}
+  .main table td::before,.modal table td::before,.sheet table td::before{
+    content:attr(data-label);display:block;font-size:11px;font-weight:700;
+    color:var(--ink2);line-height:1.5}
+  .main table td:not([data-label])::before,.main table td[data-label=""]::before,
+  .modal table td:not([data-label])::before,.modal table td[data-label=""]::before,
+  .sheet table td:not([data-label])::before,.sheet table td[data-label=""]::before{display:none}
+  /* أول خلية عنوان الكارت، وخانات الأزرار والمدمجة بعرض الكارت كله */
+  .main table td:first-child,.modal table td:first-child,.sheet table td:first-child{
+    grid-column:1/-1;font-weight:800;font-size:15px}
+  .main table td[colspan],.modal table td[colspan],.sheet table td[colspan]{grid-column:1/-1}
+  .main table td:has(button),.modal table td:has(button),.sheet table td:has(button){
+    grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:8px}
+  .main table td:has(button)::before,.modal table td:has(button)::before,
+  .sheet table td:has(button)::before{display:none}
+  .main table td button,.modal table td button,.sheet table td button{flex:1 1 auto}
+  .main table td input,.main table td select{max-width:100%}
+  /* شبكات inline بـ minmax كبير (٣٠٠-٣٣٠px) ما تفيضش بره الشاشة */
+  .grid:not(.kpis){grid-template-columns:minmax(0,1fr)!important}
+  .field{min-width:0!important}
+  input,select,textarea{max-width:100%}
+  .bar-row .nm{width:92px}
+  .bar-row .val{width:70px}
+}
