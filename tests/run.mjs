@@ -442,6 +442,34 @@ async function runSuite(root) {
       assert.ok(lines[1].includes("123.45"), "total formatted: " + lines[1]);
     });
   }
+  /* ----- checkout shortcut regression: S.cart must be the active invoice lines ----- */
+  {
+    let seq = 0;
+    const S = { cart: [], carts: null, activeCartId: null };
+    const cartMod = loadFns(js("views", "cart.js"), ["newCartObj", "ensureCarts"],
+      { S, uid: () => "c" + (++seq) });
+    await test(L + "active cart stays in sync after re-login reset (F9 empty-cart bug)", () => {
+      assert.deepEqual(cartMod.missing, []);
+      const active = cartMod.fns.ensureCarts();
+      S.cart = []; /* startSession/branch switch reset: separate empty array */
+      cartMod.fns.ensureCarts(); /* addToCart/renderCart/checkout now call this first */
+      assert.equal(S.cart, active.lines);
+      S.cart.push({ pid: "p1", milli: 1000, unit_price: 26000 });
+      cartMod.fns.ensureCarts(); /* renderCartTabs/saveCarts path must not wipe it */
+      assert.equal(S.cart.length, 1);
+      assert.equal(active.lines.length, 1);
+      const cashierSrc = fs.readFileSync(js("views", "cashier.js"), "utf8");
+      assert.ok(/function addToCart\(pid, milli\)\{\s*ensureCarts\(\);/.test(cashierSrc),
+        "addToCart syncs to active invoice before pushing");
+      assert.ok(/function renderCart\(\)\{\s*ensureCarts\(\);/.test(cartMod.src),
+        "renderCart draws the active invoice");
+      const commitAt = cartMod.src.indexOf("async function commitSale");
+      const finishAt = cartMod.src.indexOf("finishActiveCart();", commitAt);
+      const catchAt = cartMod.src.indexOf("} catch(err){", commitAt);
+      assert.ok(catchAt > commitAt && finishAt > catchAt,
+        "cart clears only after the sale transaction succeeds");
+    });
+  }
 }
 
 for (const root of roots) await runSuite(root);

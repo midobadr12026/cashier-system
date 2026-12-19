@@ -255,6 +255,7 @@ async function restoreCarts(){
 })();
 
 function renderCart(){
+  ensureCarts(); /* الرسم دايمًا من الفاتورة النشطة — S.cart لازم يكون نفس مرجع سطورها */
   var box = $("cartLines");
   box.innerHTML = S.cart.map(function(l,i){
     var kg = l.unit==="kg";
@@ -587,6 +588,7 @@ $("modeReturn").addEventListener("click", function(){ document.body.classList.ad
 /* ---- إتمام البيع ---- */
 
 $("checkoutBtn").addEventListener("click", async function(){
+  ensureCarts(); /* الإتمام على الفاتورة الظاهرة النشطة، زي الضغط على الزرار بالظبط */
   if(!S.shift){ toast("افتح وردية الأول من صفحة الوردية."); switchView("shift"); return; }
   if(!S.cart.length){ toast("السلة فاضية — ضيف صنف الأول."); return; }
   var sub=0; S.cart.forEach(function(l){ sub += lineTotal(l); });
@@ -1270,5 +1272,5 @@ async function commitExchange(lines, newLines, reason, forcedRetId){
   openPrintPreview("إيصال استبدال — فاتورة "+fmtN(nw.invoice_no), receiptHTML(nw, newLines), "receipt");
 }
 
-export { currentDiscount, renderCart, updateChange, payPlan, setPayMethod, setSplitMode,
+export { currentDiscount, ensureCarts, renderCart, updateChange, payPlan, setPayMethod, setSplitMode,
   salePayload, commitSale, renderRetLines, retLinesArray, retTotals, commitReturn, commitExchange, exState };

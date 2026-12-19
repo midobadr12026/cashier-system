@@ -1,7 +1,7 @@
 import { S } from "../config.js";
 import * as PM from "../paymethods.js";
 import { $, esc, fmtP, normAr, paintPaged, parseScaleBarcode, prodThumb, qtyLabel, toast, unitLabel } from "../util.js";
-import { renderCart, setPayMethod, setSplitMode, updateChange } from "./cart.js";
+import { ensureCarts, renderCart, setPayMethod, setSplitMode, updateChange } from "./cart.js";
 
 function renderCats(){
   var cats = ["الكل"];
@@ -146,6 +146,7 @@ function showUnknownBarcode(code){
 function prodById(id){ return S.products.filter(function(p){ return p.id===id; })[0]; }
 
 function addToCart(pid, milli){
+  ensureCarts(); /* الإضافة على سطور الفاتورة النشطة نفسها، مش مصفوفة منفصلة بعد إعادة الدخول */
   var p = prodById(pid);
   if(!p) return false;
   var add = milli || 1000;
@@ -288,6 +289,7 @@ function posVisible(){
 }
 
 function adjustLastQty(delta){
+  ensureCarts();
   if(!S.cart.length){ toast("السلة فاضية."); return; }
   var l = S.cart[S.cart.length - 1];
   if(delta > 0){
