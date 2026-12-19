@@ -1,7 +1,7 @@
 import { S } from "./config.js";
 import { dbAll, dbDel, dbGet, dbPut, idbTx, metaGet, metaSet } from "./db.js";
 import { renderAll } from "./router.js";
-import { $, esc, fmtN, toast, uid } from "./util.js";
+import { $, esc, fmtN, toast, uid, csvCell } from "./util.js";
 
 
 /* ------------------------- Supabase (REST) ------------------------- */
@@ -819,7 +819,7 @@ function _bkCsv(snap){
   (snap.today_sales||[]).forEach(function(s){
     var cells = [ s.invoice_no, s.type||"sale", s.created_at||"", (Number(s.total||0)/100).toFixed(2),
       s.pay_method||"", s.cashier_name||"", s.customer_name||"", s.synced ? "yes" : "no" ];
-    lines.push(cells.map(function(c){ var t = String(c==null?"":c); return '"'+t.replace(/"/g,'""')+'"'; }).join(","));
+    lines.push(cells.map(csvCell).join(","));
   });
   return lines.join("\r\n");
 }

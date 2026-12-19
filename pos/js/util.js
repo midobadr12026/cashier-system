@@ -151,3 +151,61 @@ function focusBarcode(){
 }
 
 export { focusBarcode, $, enc, fmtP, fmtPnum, fmtN, parseMoney, parseQty, qtyLabel, unitLabel, timeStr, dateStr, dateTimeStr, isoDay, esc, normAr, uid, toastTimer, toast, b64, unb64, hashSecret, makeHash, verifyHash, genModal };
+
+
+/* ===================== باركود الميزان (EAN-13) ===================== */
+
+/* تحليل ملصق ميزان: الكود ١٣ رقم = بادئة (١ أو ٢ رقم) + كود صنف
+   (itemDigits رقم) + قيمة مضمّنة (باقي الأرقام) + رقم تحقق أخير
+   (بيتتجاهل — مش بنتحقق منه، عشان موازين كتير بتحط رقم شكلي).
+   الإعدادات بتتقبل بشكلين: مفاتيح S.cfg (scale_enabled / scale_prefix /
+   scale_format / scale_item_digits) أو أسماء قصيرة (enabled / prefix /
+   format / itemDigits). الافتراضي: مفعّل، بادئة "2"، وزن، كود صنف ٥ أرقام،
+   والقيمة هي باقي الأرقام قبل رقم التحقق (١٣ − ١ − ٥ − ١ = ٦ أرقام
+   بالافتراضي؛ ولو البادئة رقمين زي "20" وكود الصنف ٥ تبقى القيمة ٥).
+   بيرجع null لو الكود مش ملصق ميزان صالح حسب الإعدادات، أو:
+   - format "weight": { itemCode, kind:"weight", qty, milli, amount:null }
+     القيمة بالجرام، qty بالكيلو (1250 جرام = 1.25)، وmilli = الجرام نفسه
+     (نفس وحدة السلة لأصناف الكيلو).
+   - format "price": { itemCode, kind:"price", qty:null, milli:null, amount }
+     القيمة هي السعر الإجمالي بالقروش (01250 = 12.50 ج = 1250 قرش)،
+     والكمية بتتحسب برّه بقسمة amount على سعر بيع الكيلو. */
+function parseScaleBarcode(code, cfg){
+  cfg = cfg || {};
+  var enabled = cfg.scale_enabled !== undefined ? cfg.scale_enabled : cfg.enabled;
+  if(enabled === false) return null;
+  var s = String(code == null ? "" : code).trim();
+  if(!/^\d{13}$/.test(s)) return null;
+  var prefix = String(cfg.scale_prefix !== undefined ? cfg.scale_prefix : (cfg.prefix !== undefined ? cfg.prefix : "2")).trim();
+  if(!/^\d{1,2}$/.test(prefix)) return null;
+  if(s.slice(0, prefix.length) !== prefix) return null;
+  var itemDigits = Number(cfg.scale_item_digits !== undefined ? cfg.scale_item_digits : (cfg.itemDigits !== undefined ? cfg.itemDigits : (cfg.item_digits !== undefined ? cfg.item_digits : 5)));
+  if(!isFinite(itemDigits) || Math.floor(itemDigits) !== itemDigits || itemDigits < 1) return null;
+  var valueDigits = 13 - prefix.length - itemDigits - 1;
+  if(valueDigits < 1) return null;
+  var itemCode = s.slice(prefix.length, prefix.length + itemDigits);
+  var value = parseInt(s.slice(prefix.length + itemDigits, prefix.length + itemDigits + valueDigits), 10);
+  if(!value || value <= 0) return null;
+  var format = String(cfg.scale_format !== undefined ? cfg.scale_format : (cfg.format !== undefined ? cfg.format : "weight")).toLowerCase();
+  if(format === "price"){
+    return { itemCode: itemCode, kind: "price", qty: null, milli: null, amount: value };
+  }
+  if(format !== "weight") return null;
+  return { itemCode: itemCode, kind: "weight", qty: value / 1000, milli: value, amount: null };
+}
+
+export { parseScaleBarcode };
+
+/* ===================== حماية خلايا CSV ===================== */
+
+/* تجهيز خلية واحدة لملف CSV: لو الخلية بتبدأ بـ = أو + أو - أو @
+   (أو تاب/CR، أو مسافات قبل أي علامة من دول) برامج الجداول زي
+   Excel وSheets ممكن تنفذها كمعادلة (CSV formula injection)، فبنسبقها
+   بعلامة اقتباس مفردة تخليها نص عادي. ولو فيها فاصلة أو علامة اقتباس
+   أو سطر جديد بنحطها بين علامتين اقتباس ونضاعف اللي جواها. */
+export function csvCell(v){
+  var s = String(v == null ? "" : v);
+  if(/^[ \t\r]*[=+\-@]/.test(s) || /^[\t\r]/.test(s)) s = "'" + s;
+  if(/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}

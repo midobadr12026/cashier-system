@@ -5,7 +5,7 @@ import { dbAll, dbGet, dbPut, idbTx, metaSet } from "../db.js";
 import { vatBp, vatMode } from "../money.js";
 import { renderPrintPanel } from "../print.js";
 import { renderAll } from "../router.js";
-import { $, esc, fmtN, genModal, isoDay, makeHash, toast, uid } from "../util.js";
+import { $, esc, fmtN, genModal, isoDay, makeHash, parseScaleBarcode, toast, uid } from "../util.js";
 import { renderCart } from "./cart.js";
 import * as PM from "../paymethods.js";
 import * as SPM from "../supplierpaymethods.js";
@@ -196,6 +196,85 @@ async function renderRegistersPanel(){
   });
 }
 
+/* ------------------- لوحة باركود الميزان ------------------- */
+
+/* إعدادات ملصق الميزان بتتحفظ على الجهاز ده مع cfg (زي رابط Supabase)،
+   لأن كل ميزان بيطبع بصيغته. الكاشير بيقراها من S.cfg على طول. */
+function renderScalePanel(){
+  var host = $("view-settings");
+  if(!host) return;
+  var old = $("scalePanel");
+  if(old) old.remove();
+  var cfg = S.cfg || {};
+  var enabled = cfg.scale_enabled !== false;
+  var prefix = String(cfg.scale_prefix || "2");
+  var format = cfg.scale_format === "price" ? "price" : "weight";
+  var itemDigits = Number(cfg.scale_item_digits) || 5;
+  var card = document.createElement("div");
+  card.className = "card";
+  card.id = "scalePanel";
+  card.style.marginBottom = "16px";
+  card.innerHTML = '<h3 style="margin-top:0">باركود الميزان</h3>'
+    + '<p class="hint-line">لو الميزان بيطبع ملصق باركود جواه كود الصنف والوزن أو السعر، الكاشير بيقراه ويضيف الصنف بالكمية الموزونة على طول. كوّد أصناف الميزان بكود الصنف اللي الميزان بيطبعه (في خانة الباركود أو كود الصنف)، وبسعر بيع الكيلو. الباركود العادي اللي متسجل زي ما هو ليه الأولوية دايماً.</p>'
+    + '<label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" id="scEnabled"'+(enabled?" checked":"")+' /> تفعيل قراءة باركود الميزان</label>'
+    + '<div class="form-grid">'
+    + '<div><label for="scPrefix">بادئة الميزان (رقم أو رقمين)</label><input id="scPrefix" dir="ltr" style="text-align:left" maxlength="2" inputmode="numeric" value="'+esc(prefix)+'" /></div>'
+    + '<div><label for="scFormat">القيمة اللي في الملصق</label><select id="scFormat">'
+    + '<option value="weight"'+(format==="weight"?" selected":"")+'>الوزن بالجرام</option>'
+    + '<option value="price"'+(format==="price"?" selected":"")+'>السعر الإجمالي</option>'
+    + '</select></div>'
+    + '<div><label for="scItemDigits">عدد أرقام كود الصنف</label><input id="scItemDigits" dir="ltr" style="text-align:left" type="number" min="1" max="10" step="1" value="'+esc(itemDigits)+'" /></div>'
+    + '</div>'
+    + '<p class="hint-line" id="scExample"></p>'
+    + '<div class="toolbar" style="margin-top:10px"><button type="button" class="btn-green btn-sm" id="scSaveBtn">حفظ إعدادات الميزان</button></div>';
+  host.appendChild(card);
+
+  function readForm(){
+    return {
+      scale_enabled: $("scEnabled").checked,
+      scale_prefix: $("scPrefix").value.trim(),
+      scale_format: $("scFormat").value,
+      scale_item_digits: Number($("scItemDigits").value)
+    };
+  }
+  function drawExample(){
+    var c = readForm();
+    var el = $("scExample");
+    if(!el) return;
+    var vd = 13 - c.scale_prefix.length - c.scale_item_digits - 1;
+    if(!/^\d{1,2}$/.test(c.scale_prefix) || !(c.scale_item_digits>=1) || vd<1){
+      el.textContent = "راجع البادئة وعدد أرقام كود الصنف — لازم يفضل مكان للقيمة ورقم التحقق في الـ١٣ رقم.";
+      return;
+    }
+    var item = ("00123").slice(-c.scale_item_digits).padStart(c.scale_item_digits, "0");
+    var val = (c.scale_format==="price" ? "1250" : "1250").padStart(vd, "0").slice(-vd);
+    var sample = c.scale_prefix + item + val + "0";
+    var p = parseScaleBarcode(sample, Object.assign({}, c, { scale_enabled:true }));
+    el.innerHTML = 'مثال: ملصق <b dir="ltr" style="font-family:monospace">'+esc(sample)+'</b> هيتقرا صنف كوده <b dir="ltr" style="font-family:monospace">'+esc(item)+'</b> '
+      + (p && p.kind==="price" ? 'بسعر إجمالي '+(p.amount/100).toLocaleString("ar-EG",{minimumFractionDigits:2})+' ج، والكمية بتتحسب من سعر بيع الكيلو.'
+                                : 'بوزن '+(p ? p.qty.toLocaleString("ar-EG",{maximumFractionDigits:3}) : "—")+' كجم.')
+      + ' القيمة ' + vd + ' أرقام، وآخر رقم رقم تحقق.';
+  }
+  ["scEnabled","scPrefix","scFormat","scItemDigits"].forEach(function(id){
+    var el = $(id);
+    if(el){ el.addEventListener("input", drawExample); el.addEventListener("change", drawExample); }
+  });
+  drawExample();
+
+  $("scSaveBtn").addEventListener("click", async function(){
+    var c = readForm();
+    if(!/^\d{1,2}$/.test(c.scale_prefix)){ toast("بادئة الميزان لازم رقم أو رقمين."); return; }
+    if(!isFinite(c.scale_item_digits) || Math.floor(c.scale_item_digits)!==c.scale_item_digits || c.scale_item_digits<1
+       || 13 - c.scale_prefix.length - c.scale_item_digits - 1 < 1){
+      toast("عدد أرقام كود الصنف مش مظبوط — لازم يفضل مكان للقيمة ورقم التحقق.");
+      return;
+    }
+    Object.assign(S.cfg, c);
+    await metaSet("cfg", S.cfg);
+    toast("اتحفظت إعدادات باركود الميزان.");
+  });
+}
+
 /* ===================== الإعدادات ===================== */
 
 function renderSettings(){
@@ -217,9 +296,11 @@ function renderSettings(){
   if($("buildStamp")) $("buildStamp").innerHTML = 'إصدار <span class="ver" dir="ltr">' + APP_VERSION + "</span>";
   $("sbStatus").innerHTML = isCloud() ? '<div class="notice ok">مربوط بـ '+esc(S.cfg.sb_url)+'</div>' : "";
   renderPrintPanel();
+  renderScalePanel();
   renderBackupPanel();
   renderRegistersPanel().catch(function(){});
   renderPayMethodsPanel().catch(function(){});
+  renderFxPanel().catch(function(){});
   renderSupplierPayMethodsPanel().catch(function(){});
 }
 
@@ -437,6 +518,52 @@ async function renderSupplierPayMethodsPanel(){
     });
   }
   draw();
+}
+
+/* ------------------- العملة التانية ------------------- */
+async function renderFxPanel(){
+  await PM.loadFx();
+  var host = $("view-settings");
+  if(!host) return;
+  var card = $("fxPanel");
+  if(!card){
+    card = document.createElement("div");
+    card.id = "fxPanel";
+    card.className = "card";
+    card.style.marginBottom = "16px";
+    host.appendChild(card);
+  }
+  var f = PM.fx();
+  card.innerHTML = '<h3 style="margin-top:0">العملة التانية</h3>'
+    + '<p class="hint-line">الجنيه هو عملة الأساس دايماً: الأسعار والإجمالي والتقارير بالجنيه. لو فعّلت عملة تانية، الإجمالي هيظهر بيها جنب الجنيه في الكاشير وعلى الإيصال، والعميل يقدر يدفع نقدي بيها وبتتحوّل لجنيه بسعر الصرف ده عشان حساب الباقي (الباقي بيترجع بالجنيه). الإعدادات دي على الجهاز ده للمحل الحالي.</p>'
+    + '<label style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><input type="checkbox" id="fxEnabled"'+(f.enabled?" checked":"")+' /> تفعيل العملة التانية</label>'
+    + '<div class="form-grid">'
+    + '<div><label for="fxCode">كود العملة</label><input id="fxCode" value="'+esc(f.code)+'" maxlength="8" dir="ltr" placeholder="USD" /></div>'
+    + '<div><label for="fxName">اسم العملة</label><input id="fxName" value="'+esc(f.name)+'" maxlength="40" placeholder="دولار أمريكي" /></div>'
+    + '<div><label for="fxSymbol">الرمز</label><input id="fxSymbol" value="'+esc(f.symbol)+'" maxlength="8" placeholder="$" /></div>'
+    + '<div><label for="fxRate">سعر الصرف (جنيه لكل وحدة)</label><input id="fxRate" type="number" min="0" step="0.0001" dir="ltr" value="'+(f.rate>0?f.rate:"")+'" placeholder="50" /></div>'
+    + '</div>'
+    + '<div class="mini" id="fxPreview" style="margin-top:8px"></div>'
+    + '<div class="toolbar" style="margin-top:10px"><button type="button" class="btn-green btn-sm" id="fxSave">حفظ إعدادات العملة</button></div>';
+  function preview(){
+    var rate = parseFloat($("fxRate").value) || 0;
+    var el = $("fxPreview"); if(!el) return;
+    el.textContent = rate > 0
+      ? ("مثال: ١٠٠٠ ج = " + (1000/rate).toLocaleString("ar-EG",{minimumFractionDigits:2,maximumFractionDigits:2}) + " " + ($("fxSymbol").value.trim() || $("fxCode").value.trim() || ""))
+      : "اكتب سعر الصرف عشان العملة تشتغل.";
+  }
+  ["fxRate","fxSymbol","fxCode"].forEach(function(id){ var el = $(id); if(el) el.addEventListener("input", preview); });
+  preview();
+  $("fxSave").addEventListener("click", async function(){
+    var cfg = { enabled:$("fxEnabled").checked, code:$("fxCode").value, name:$("fxName").value,
+                symbol:$("fxSymbol").value, rate:parseFloat($("fxRate").value) || 0 };
+    if(cfg.enabled && !(cfg.rate > 0)){ toast("اكتب سعر صرف أكبر من صفر عشان تفعّل العملة التانية."); return; }
+    if(cfg.enabled && !cfg.code.trim()){ toast("اكتب كود العملة (زي USD)."); return; }
+    await PM.saveFx(cfg);
+    try{ renderCart(); }catch(e){}
+    toast(cfg.enabled ? "اتفعّلت العملة التانية: " + PM.fxLabel() : "اتحفظت إعدادات العملة (مش مفعّلة).");
+    renderFxPanel().catch(function(){});
+  });
 }
 
 export { renderSettings };

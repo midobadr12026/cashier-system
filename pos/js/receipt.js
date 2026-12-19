@@ -11,6 +11,26 @@ import { shiftTotals } from "./views/shift.js";
 
 /* ===================== الإيصال والطباعة ===================== */
 
+/* لقطة العملة التانية على الفاتورة (sale.fx)، أو من سطر الدفع النقدي لو الفاتورة
+   جاية من غير لقطة. الإجمالي بالعملة التانية بيتحسب من إجمالي الجنيه وسعر اللقطة. */
+function saleFx(sale){
+  if(sale && sale.fx && Number(sale.fx.rate) > 0) return sale.fx;
+  var ps = (sale && sale.payments) || [];
+  for(var i=0;i<ps.length;i++){
+    var p = ps[i];
+    if(p && p.currency && Number(p.fx_rate) > 0 && Number(p.fx_amount) > 0){
+      return { currency:p.currency, name:p.currency, symbol:p.currency, rate:Number(p.fx_rate),
+               total_fx:Math.round(((sale.total||0)/100/Number(p.fx_rate))*100)/100,
+               paid_fx:Number(p.fx_amount), paid_egp:Number(p.fx_egp||0) };
+    }
+  }
+  return null;
+}
+function fmtFxSale(fx, amount){
+  return Number(amount||0).toLocaleString("ar-EG",{minimumFractionDigits:2,maximumFractionDigits:2})
+    + " " + (fx.symbol || fx.currency);
+}
+
 function receiptHTML(sale, items){
   var store = S.store;
   var pays = salePayments(sale);
@@ -45,6 +65,11 @@ function receiptHTML(sale, items){
     +(sale.promo_disc ? '<div class="r"><span>خصم العروض</span><span>-'+fmtPnum(sale.promo_disc)+'</span></div>' : '')
     +'<div class="r vatline"><span>ض.ق.م ('+((sale.vat_bp||0)/100).toLocaleString("ar-EG",{maximumFractionDigits:2})+'٪'+(sale.vat_mode==="included"?" مشمولة":"")+')</span><span>'+fmtPnum(sale.vat)+'</span></div>'
     +'<div class="tot r"><span>'+(sale.type==="return"?"المبلغ المسترد":"الإجمالي")+'</span><span>'+fmtPnum(sale.total)+' ج</span></div>'
+    + (function(){ var fx = saleFx(sale); if(!fx) return "";
+        return '<div class="r"><span>الإجمالي بـ'+esc(fx.name||fx.currency)+' ('+esc(fx.currency)+')</span><span>'+esc(fmtFxSale(fx, fx.total_fx))+'</span></div>'
+          + (fx.paid_fx>0 ? '<div class="r"><span>المدفوع بـ'+esc(fx.name||fx.currency)+'</span><span>'+esc(fmtFxSale(fx, fx.paid_fx))+(fx.paid_egp>0?' (= '+fmtPnum(fx.paid_egp)+' ج)':'')+'</span></div>'
+             + '<div class="r small"><span>سعر الصرف</span><span>1 '+esc(fx.currency)+' = '+esc(String(fx.rate))+' ج</span></div>' : '');
+      })()
     +'<div class="r"><span>طريقة الدفع</span><span>'+esc(sale.mid ? PM.label(sale.mid) : payLabel(sale.pay_method))+'</span></div>'
     +(sale.customer_name ? '<div class="r"><span>العميل</span><span>'+esc(sale.customer_name)+'</span></div>' : '')
     +(sale.credit_amount>0 ? '<div class="r"><span>'+(sale.type==="return"?"آجل اتخصم من المستحق":"آجل على العميل")+'</span><span>'+fmtPnum(sale.credit_amount)+'</span></div>' : '')

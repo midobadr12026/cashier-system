@@ -6,7 +6,7 @@
 
 import { metaGet, metaSet } from "./db.js";
 import { sbRpc } from "./api.js";
-import { S } from "./config.js";
+import { DEFAULT_FX, S } from "./config.js";
 
 var KEY = "pay_methods";
 
@@ -133,3 +133,63 @@ export async function saveMethodsServer(list){
 export function isCashKey(k){ var m = byId(k); if(m) return !!m.is_cash || m.id === "cash"; return k === "cash"; }
 export function isCreditKey(k){ var m = byId(k); if(m) return !!m.is_credit || m.id === "credit"; return k === "credit"; }
 export function keyFor(id){ var m = byId(id); return m ? m.id : id; }
+
+/* ===================== العملة التانية =====================
+   الجنيه هو عملة الأساس: الأسعار والإجمالي والتقارير كلها بالجنيه (قرش).
+   العملة التانية اختيارية: بتتعرض جنب الإجمالي، والعميل يقدر يدفع نقدي بيها
+   وبتتحوّل لجنيه بسعر الصرف اليدوي عشان حساب الباقي (الباقي بالجنيه).
+   الإعدادات بتتحفظ على الجهاز لكل محل زي طرق الدفع، لأن بيانات المحل
+   بتتستبدل من السيرفر عند تسجيل الدخول. */
+
+var FX_KEY = "fx_currency";
+var fxCfg = null;
+var fxLoadedFor = null;
+
+export function fxClean(o){
+  o = o || {};
+  var rate = Number(o.rate);
+  return {
+    enabled: !!o.enabled,
+    code: String(o.code || DEFAULT_FX.code).trim().toUpperCase().slice(0, 8) || DEFAULT_FX.code,
+    name: String(o.name || "").trim().slice(0, 40),
+    symbol: String(o.symbol || "").trim().slice(0, 8),
+    rate: (isFinite(rate) && rate > 0) ? Math.round(rate * 10000) / 10000 : 0
+  };
+}
+
+export async function loadFx(force){
+  if(!force && fxLoadedFor === storeKey() && fxCfg) return fxCfg;
+  var all = null;
+  try { all = await metaGet(FX_KEY); } catch(e){ all = null; }
+  all = all || {};
+  fxCfg = fxClean(all[storeKey()] || DEFAULT_FX);
+  fxLoadedFor = storeKey();
+  return fxCfg;
+}
+
+export function fx(){
+  if(fxCfg && fxLoadedFor === storeKey()) return fxCfg;
+  return fxClean(DEFAULT_FX);
+}
+
+export async function saveFx(cfg){
+  fxCfg = fxClean(cfg);
+  fxLoadedFor = storeKey();
+  var all = null;
+  try { all = await metaGet(FX_KEY); } catch(e){ all = null; }
+  all = all || {};
+  all[storeKey()] = fxCfg;
+  await metaSet(FX_KEY, all);
+  return fxCfg;
+}
+
+export function fxOn(){ var f = fx(); return !!(f.enabled && f.rate > 0 && f.code); }
+export function fxLabel(){ var f = fx(); return f.name || f.code; }
+/* تحويلات: الجنيه بالقرش زي باقي النظام، والعملة التانية برقمين عشريين */
+export function fxFromEgp(pi){ var f = fx(); if(!(f.rate > 0)) return 0; return Math.round((Number(pi||0) / 100 / f.rate) * 100) / 100; }
+export function fxToEgpPi(amount){ var f = fx(); if(!(f.rate > 0)) return 0; return Math.round(Number(amount||0) * f.rate * 100); }
+export function fmtFx(amount){
+  var f = fx();
+  var n = Number(amount||0).toLocaleString("ar-EG", { minimumFractionDigits:2, maximumFractionDigits:2 });
+  return n + " " + (f.symbol || f.code);
+}

@@ -30,7 +30,7 @@ var CARTS_KEY = "pos_carts_v1";
 var cartsSaveTimer = null;
 
 function newCartObj(){
-  return { id: uid(), lines: [], discType:"percent", discValue:"", pay:"cash", paid:"", split:false,
+  return { id: uid(), lines: [], discType:"percent", discValue:"", pay:"cash", paid:"", fxPaid:"", split:false,
     pays:{ cash:"", card:"", visa:"", wallet:"", credit:"" }, cust:"", pts:"", created_at:new Date().toISOString() };
 }
 
@@ -73,6 +73,7 @@ function syncActiveFromView(){
   if($("discType")) c.discType = $("discType").value;
   if($("discValue")) c.discValue = $("discValue").value;
   if($("paidInput")) c.paid = $("paidInput").value;
+  if($("fxPaidInput")) c.fxPaid = $("fxPaidInput").value;
   c.pay = S.pay || c.pay || "cash";
   c.split = !!S.split;
   if(c.split) c.pays = readSplitInputs();
@@ -82,6 +83,7 @@ function syncActiveFromView(){
 }
 
 function applyActiveToView(){
+  ensureFxUI();
   var c = ensureCarts();
   S.cart = c.lines;
   if($("discType")) $("discType").value = c.discType || "percent";
@@ -89,6 +91,7 @@ function applyActiveToView(){
   S.pay = c.pay || "cash";
   S.split = !!c.split;
   if($("paidInput")) $("paidInput").value = c.paid || "";
+  if($("fxPaidInput")) $("fxPaidInput").value = c.fxPaid || "";
   var pbs = document.querySelectorAll(".pay-btn");
   for(var i=0;i<pbs.length;i++){
     pbs[i].classList.toggle("active", !S.split && pbs[i].getAttribute("data-pay")===S.pay);
@@ -119,7 +122,7 @@ function saveCarts(){
       var payload = { active: S.activeCartId, at: new Date().toISOString(), carts: (S.carts||[]).map(function(c){
         return { id:c.id,
           lines:(c.lines||[]).map(function(l){ return { pid:l.pid, name:l.name, unit:l.unit, factor:l.factor, unit_price:l.unit_price, milli:l.milli }; }),
-          discType:c.discType, discValue:c.discValue, pay:c.pay, paid:c.paid, cust:c.cust||"", pts:c.pts||"",
+          discType:c.discType, discValue:c.discValue, pay:c.pay, paid:c.paid, fxPaid:c.fxPaid||"", cust:c.cust||"", pts:c.pts||"",
           split:!!c.split, pays:(c.pays||{cash:"",card:"",visa:"",wallet:"",credit:""}), created_at:c.created_at };
       })};
       metaSet(cartsKey(), payload);
@@ -214,7 +217,7 @@ async function restoreCarts(){
         return { id: c.id || uid(),
           lines: (c.lines||[]).map(function(l){ return { pid:l.pid, name:l.name, unit:l.unit, factor:l.factor, unit_price:l.unit_price, milli:l.milli }; }),
           discType: c.discType || "percent", discValue: (c.discValue==null?"":c.discValue),
-          pay: c.pay || "cash", paid: (c.paid==null?"":c.paid),
+          pay: c.pay || "cash", paid: (c.paid==null?"":c.paid), fxPaid: (c.fxPaid==null?"":c.fxPaid),
           split: !!c.split, pays: c.pays || { cash:"", card:"", visa:"", wallet:"", credit:"" }, cust: c.cust || "", pts: (c.pts==null?"":c.pts),
           created_at: c.created_at || new Date().toISOString() };
       });
@@ -319,6 +322,7 @@ function renderCart(){
   $("tVatLbl").textContent = "ضريبة القيمة المضافة ("+vatPctLabel()+(vatMode()==="included"?" — مشمولة":"")+")";
   $("tVat").textContent = fmtP(tot.vat);
   $("tGrand").textContent = fmtP(tot.total);
+  updateFxUI(tot);
   renderCustPicker();
   updateChange();
   renderCartTabs();
@@ -411,6 +415,88 @@ function renderCustPicker(){
   if(!CUST.length){ loadCustomers().then(function(){ return loadCustomersLocal(); }).then(function(){ renderCustPicker(); }).catch(function(){}); }
 }
 
+/* ===== العملة التانية في الكاشير =====
+   خانة الإجمالي بالعملة التانية وخانة الدفع بيها بيتركبوا من هنا (من غير تعديل
+   index.html) وبيظهروا بس لو العملة مفعّلة من الإعدادات. الدفع بيها نقدي بس،
+   وبيتحوّل لجنيه ويتضاف على المستلم نقدًا، والباقي بيترجع بالجنيه. */
+var _fxLoadTried = false;
+function ensureFxUI(){
+  if(!$("fxGrandRow")){
+    var g = $("tGrand");
+    if(g && g.parentNode){
+      var row = document.createElement("div");
+      row.className = "row hidden"; row.id = "fxGrandRow";
+      row.innerHTML = '<span id="fxGrandLbl"></span><b id="fxGrand"></b>';
+      g.parentNode.insertAdjacentElement("afterend", row);
+    }
+  }
+  if(!$("fxPaidWrap")){
+    var cf = $("cashFields");
+    if(cf){
+      var wrap = document.createElement("div");
+      wrap.id = "fxPaidWrap"; wrap.className = "hidden";
+      wrap.innerHTML = '<label for="fxPaidInput" id="fxPaidLbl"></label>'
+        + '<input id="fxPaidInput" type="number" min="0" step="0.01" dir="ltr" placeholder="0" />'
+        + '<div class="mini" id="fxPaidHint"></div>';
+      cf.appendChild(wrap);
+      var inp = $("fxPaidInput");
+      if(inp) inp.addEventListener("input", function(){ updateChange(); saveCarts(); });
+    }
+  }
+  if(!_fxLoadTried && PM.loadFx){
+    _fxLoadTried = true;
+    PM.loadFx().then(function(){ try{ renderCart(); }catch(e){} }).catch(function(){});
+  }
+}
+
+function updateFxUI(tot){
+  ensureFxUI();
+  var on = PM.fxOn();
+  var row = $("fxGrandRow");
+  if(row){
+    row.classList.toggle("hidden", !on);
+    if(on){
+      $("fxGrandLbl").textContent = "الإجمالي بـ" + PM.fxLabel() + " (" + PM.fx().code + ")";
+      $("fxGrand").textContent = PM.fmtFx(PM.fxFromEgp((tot && tot.total) || 0));
+    }
+  }
+  var wrap = $("fxPaidWrap");
+  if(wrap){
+    var cashOk = !!S.split || PM.isCashKey(S.pay || "cash");
+    wrap.classList.toggle("hidden", !(on && cashOk));
+    if(on) $("fxPaidLbl").textContent = "المدفوع بـ" + PM.fxLabel() + " (" + (PM.fx().symbol || PM.fx().code) + ") — نقدي";
+  }
+}
+
+/* المدفوع بالعملة التانية من الخانة: المبلغ (رقمين عشريين) وقيمته بالجنيه قرش */
+function fxTender(){
+  if(!PM.fxOn()) return { amt:0, egp:0 };
+  var inp = $("fxPaidInput");
+  var amt = inp ? (parseFloat(inp.value) || 0) : 0;
+  if(!(amt > 0)) return { amt:0, egp:0 };
+  amt = Math.round(amt * 100) / 100;
+  return { amt:amt, egp:PM.fxToEgpPi(amt) };
+}
+
+/* لقطة العملة على الفاتورة: بتتسجل معاها عشان الإيصال وإعادة الطباعة ما يتأثروش
+   بتغيير سعر الصرف بعد كده. paid_fx = اللي العميل دفعه فعلاً بالعملة التانية. */
+function fxSnapshot(total, fx){
+  if(!PM.fxOn()) return null;
+  var f = PM.fx();
+  return { currency:f.code, name:PM.fxLabel(), symbol:f.symbol || f.code, rate:f.rate,
+           total_fx:PM.fxFromEgp(total), paid_fx:(fx ? fx.amt : 0), paid_egp:(fx ? fx.egp : 0) };
+}
+
+/* حقول العملة على سطر الدفع النقدي في payments: السيرفر الحالي بيقرأ method وamount
+   (بالجنيه) وبيتجاهل الباقي، وmigration العملات بيخزنهم في sale_payments. */
+function fxPayFields(entry, fx){
+  if(fx && fx.amt > 0){
+    var f = PM.fx();
+    entry.currency = f.code; entry.fx_amount = fx.amt; entry.fx_rate = f.rate; entry.fx_egp = fx.egp;
+  }
+  return entry;
+}
+
 /* خطة الدفع: المبلغ على كل طريقة + المستلم نقدًا + الباقي للعميل.
    القاعدة: مجموع طرق الدفع لازم يساوي إجمالي الفاتورة، وأي زيادة لازم تكون في الجزء النقدي. */
 function payPlan(tot){
@@ -418,24 +504,28 @@ function payPlan(tot){
   if(!S.split){
     var mid = S.pay || "cash";
     var m = PM.isServerReady() ? PM.keyFor(mid) : PM.bucketOf(mid);
-    if(m === "cash"){
-      var tendered = parseMoney($("paidInput").value);
+    var fx = fxTender();
+    if(m === "cash" || PM.isCashKey(mid)){
+      var tendered = parseMoney($("paidInput").value) + fx.egp;
       if(tendered <= 0) tendered = total;
-      if(tendered < total) return { error:"المبلغ المدفوع أقل من الإجمالي." };
-      return { list:[{method:"cash", amount:total}], method:"cash", mid:mid, paid:tendered,
-               change:tendered-total, assigned:total };
+      if(tendered < total) return { error:"المبلغ المدفوع أقل من الإجمالي" + (PM.fxOn() ? " — الإجمالي " + PM.fmtFx(PM.fxFromEgp(total)) + " أو " + fmtP(total) : "") + "." };
+      return { list:[fxPayFields({method:m, amount:total}, fx)], method:m, mid:mid, paid:tendered,
+               change:tendered-total, assigned:total, fx:fxSnapshot(total, fx) };
     }
+    if(fx.amt > 0) return { error:"الدفع بـ" + PM.fxLabel() + " نقدي بس — اختار طريقة دفع نقدية أو امسح مبلغ العملة التانية." };
     if(PM.isCreditKey(mid)){
       if(!selectedCustomer()) return { error: ($("saleCustomer") && $("saleCustomer").value) ? "العميل اللي مختاره مش تابع للمحل ده — اختار عميل تاني." : "البيع بالآجل محتاج اختيار عميل." };
-      return { list:[{method:"credit", amount:total}], method:"credit", mid:mid, paid:0, change:0, assigned:total, credit:total };
+      return { list:[{method:"credit", amount:total}], method:"credit", mid:mid, paid:0, change:0, assigned:total, credit:total, fx:fxSnapshot(total, null) };
     }
-    return { list:[{method:m, amount:total}], method:m, mid:mid, paid:total, change:0, assigned:total, credit:0 };
+    return { list:[{method:m, amount:total}], method:m, mid:mid, paid:total, change:0, assigned:total, credit:0, fx:fxSnapshot(total, null) };
   }
   var raw = readSplitInputs(), sum = 0;
   ["cash","card","visa","wallet","credit"].forEach(function(k){
     var v = parseMoney(raw[k]); if(v < 0) v = 0;
     raw[k] = v; sum += v;
   });
+  var fx = fxTender();
+  if(fx.egp > 0){ raw.cash = (raw.cash || 0) + fx.egp; sum += fx.egp; }
   if(sum < total) return { error:"مبالغ طرق الدفع أقل من الإجمالي — ناقص "+fmtP(total-sum) };
   var cashIn = raw.cash || 0, cashApplied = cashIn;
   if(sum > total){
@@ -450,15 +540,16 @@ function payPlan(tot){
   var list = [];
   ["cash","card","visa","wallet","credit"].forEach(function(k){
     var amt = (k==="cash") ? cashApplied : (raw[k]||0);
-    if(amt > 0) list.push({ method:k, amount:amt });
+    if(amt > 0) list.push(k === "cash" ? fxPayFields({ method:k, amount:amt }, fx) : { method:k, amount:amt });
   });
   if(!list.length) return { error:"حدّد مبلغ على طريقة دفع واحدة على الأقل." };
   var method = list.length > 1 ? "split" : list[0].method;
-  return { list:list, method:method, paid:(cashIn>0?cashIn:total-creditIn), change:Math.max(sum-total,0), assigned:total, credit:creditIn };
+  return { list:list, method:method, paid:(cashIn>0?cashIn:total-creditIn), change:Math.max(sum-total,0), assigned:total, credit:creditIn, fx:fxSnapshot(total, fx) };
 }
 
 function updateChange(){
   var tot = S.lastTotals || {total:0};
+  updateFxUI(tot);
   var plan = payPlan(tot);
   var info = $("splitInfo");
   if(info){
@@ -471,6 +562,13 @@ function updateChange(){
     }
   }
   $("changeOut").value = fmtP(plan.error ? 0 : (plan.change||0));
+  var fxHint = $("fxPaidHint");
+  if(fxHint){
+    var fxt = fxTender();
+    fxHint.textContent = !PM.fxOn() ? ""
+      : (fxt.amt > 0 ? ("= " + fmtP(fxt.egp) + " بسعر " + PM.fx().rate + " ج — الباقي بيترجع بالجنيه")
+                     : ("سعر الصرف: " + PM.fx().rate + " ج لكل وحدة — الباقي بيترجع بالجنيه"));
+  }
 }
 
 /* ===== أزرار فتح الخصم / العميل / طريقة الدفع =====
@@ -568,9 +666,9 @@ $("saleCustNew").addEventListener("click", function(){ switchView("customers"); 
 
 $("clearCartBtn").addEventListener("click", function(){
   var c = ensureCarts();
-  c.lines.length = 0; c.discValue = ""; c.paid = "";
+  c.lines.length = 0; c.discValue = ""; c.paid = ""; c.fxPaid = "";
   S.cart = c.lines;
-  $("discValue").value = ""; $("paidInput").value = "";
+  $("discValue").value = ""; $("paidInput").value = ""; if($("fxPaidInput")) $("fxPaidInput").value = "";
   renderCart(); focusBarcode();
 });
 
@@ -623,6 +721,7 @@ function salePayload(sale, lines){
     id: sale.id, invoice_no: sale.invoice_no, register_id: sale.register_id, device_id: deviceId(), instance_id: instanceId(), shift_id: sale.shift_id,
     cashier_id: sale.cashier_id, cashier_name: sale.cashier_name, pay_method: sale.pay_method,
     payments: sale.payments || null,
+    fx: sale.fx || null,
     subtotal: sale.subtotal, discount: (sale.inv_disc!=null ? sale.inv_disc : sale.discount), vat: sale.vat,
     vat_bp: sale.vat_bp, vat_mode: sale.vat_mode,
     total: sale.total, paid: sale.paid, change: sale.change, created_at: sale.created_at, type: sale.type,
@@ -652,7 +751,7 @@ async function commitSale(tot, plan, sid){
   var sale = { id:saleId, store_id:S.store.id, register_id:reg, invoice_no:0, type:"sale", ref_invoice_id:null,
     shift_id:S.shift.id, cashier_id:S.user.id, cashier_name:S.user.name, pay_method:plan.method,
     mid:(plan.mid || (S.split ? null : S.pay) || null),
-    payments:plan.list,
+    payments:plan.list, fx:plan.fx || null,
     subtotal:tot.subtotal, discount:tot.disc, vat:tot.vat, vat_bp:vatBp(), vat_mode:vatMode(),
     total:tot.total, paid:plan.paid, change:plan.change, created_at:now, void:false, synced:!isCloud(),
     inv_disc:tot.invDisc, promo_disc:tot.promoDisc, approval:S.approval||null,

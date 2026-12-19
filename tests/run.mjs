@@ -1,0 +1,453 @@
+// Dependency-free tests for the cashier system. Run: node tests/run.mjs
+//
+// Why extraction instead of `import`? The app files are ES modules but the
+// repo has no package.json with "type":"module", and js/money.js imports
+// js/config.js which touches `navigator` at top level — so importing the
+// modules directly fails on Node 20 (CI). Instead we read the real source
+// file, extract the pure function declarations verbatim, and evaluate them
+// with stub globals (e.g. `S`). No re-implementation: if the app code
+// changes behaviour, these tests see the change.
+//
+// In the cashier-system repo the same suite runs against both copies of
+// the app (root js/ and pos/js/) so divergence between them is caught.
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const roots = [{ label: "root", dir: repoRoot }];
+if (fs.existsSync(path.join(repoRoot, "pos", "js", "util.js"))) {
+  roots.push({ label: "pos", dir: path.join(repoRoot, "pos") });
+}
+
+/* ---------------- tiny harness ---------------- */
+
+let passed = 0, failed = 0, skipped = 0;
+const failures = [];
+
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log("PASS " + name);
+  } catch (err) {
+    failed++;
+    failures.push(name);
+    console.log("FAIL " + name + " :: " + (err && err.message ? err.message : err));
+  }
+}
+
+function skip(name, reason) {
+  skipped++;
+  console.log("SKIP " + name + " :: " + reason);
+}
+
+/* ---------------- source extraction ----------------
+   Brace-matching scanner that skips strings, template literals, comments
+   and regex literals. Handles:
+     function name(...) { ... }          (optionally export/async)
+     const|let|var name = ...;           (arrow or function expression)
+   Returns the verbatim source, or null if not found. */
+
+function scan(src, start, stopAt) {
+  // Walk from `start`; stopAt(ch, depth) returning true ends the scan
+  // (index of that char is returned). Tracks (), [], {} depth.
+  let depth = 0, i = start, prev = ""; // prev significant char / word
+  while (i < src.length) {
+    const ch = src[i], next = src[i + 1] || "";
+    if (ch === "/" && next === "/") { // line comment
+      const e = src.indexOf("\n", i);
+      i = e === -1 ? src.length : e;
+      continue;
+    }
+    if (ch === "/" && next === "*") { // block comment
+      const e = src.indexOf("*/", i + 2);
+      i = e === -1 ? src.length : e + 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") { // string / template
+      i++;
+      while (i < src.length && src[i] !== ch) {
+        if (src[i] === "\\") i++;
+        i++;
+      }
+      i++;
+      prev = ch;
+      continue;
+    }
+    if (ch === "/" && (prev === "" || "(,=:[!&|?{};+-*%<>^~".includes(prev) ||
+        /^(return|typeof|case|in|of|new|delete|void|instanceof)$/.test(prev))) {
+      // regex literal: consume to closing /, honouring [classes] and escapes
+      i++;
+      let inClass = false;
+      while (i < src.length) {
+        const c = src[i];
+        if (c === "\\") { i += 2; continue; }
+        if (c === "[") inClass = true;
+        else if (c === "]") inClass = false;
+        else if (c === "/" && !inClass) break;
+        else if (c === "\n") break; // not a regex after all
+        i++;
+      }
+      i++; // closing /
+      while (i < src.length && /[a-z]/i.test(src[i])) i++; // flags
+      prev = "/";
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(ch)) { // identifier / keyword
+      let j = i;
+      while (j < src.length && /[A-Za-z0-9_$]/.test(src[j])) j++;
+      prev = src.slice(i, j);
+      i = j;
+      continue;
+    }
+    if (stopAt && stopAt(ch, depth)) return i;
+    if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") depth--;
+    if (!/\s/.test(ch)) prev = ch;
+    i++;
+  }
+  return -1;
+}
+
+function extractFn(src, name) {
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let m = new RegExp("(?:export\\s+)?(?:async\\s+)?function\\s+" + esc + "\\s*\\(").exec(src);
+  if (m) {
+    const parenOpen = src.indexOf("(", m.index);
+    const parenClose = scan(src, parenOpen + 1, (ch, d) => ch === ")" && d === 0);
+    if (parenClose === -1) return null;
+    const braceOpen = src.indexOf("{", parenClose);
+    if (braceOpen === -1) return null;
+    const braceClose = scan(src, braceOpen + 1, (ch, d) => ch === "}" && d === 0);
+    if (braceClose === -1) return null;
+    return src.slice(m.index, braceClose + 1).replace(/^export\s+/, "");
+  }
+  m = new RegExp("(?:export\\s+)?(?:const|let|var)\\s+" + esc + "\\s*=").exec(src);
+  if (m) {
+    const semi = scan(src, m.index, (ch, d) => ch === ";" && d === 0);
+    if (semi === -1) return null;
+    return src.slice(m.index, semi + 1).replace(/^export\s+/, "");
+  }
+  return null;
+}
+
+// Extract `names` from a file and evaluate them with stub globals.
+// Returns { fns: {name: fn|null}, missing: [names not found] }.
+function loadFns(file, names, globals) {
+  globals = globals || {};
+  let src = "";
+  try { src = fs.readFileSync(file, "utf8"); } catch (e) { /* missing file */ }
+  const found = [], missing = [];
+  for (const n of names) {
+    const code = src ? extractFn(src, n) : null;
+    if (code) found.push({ name: n, code });
+    else missing.push(n);
+  }
+  const fns = {};
+  for (const n of names) fns[n] = null;
+  if (found.length) {
+    const body = found.map((f) => f.code).join("\n") +
+      "\nreturn {" + found.map((f) => f.name + ": " + f.name).join(", ") + "};";
+    const factory = new Function(...Object.keys(globals), body);
+    Object.assign(fns, factory(...Object.values(globals)));
+  }
+  return { fns, missing, src };
+}
+
+/* ---------------- suite (runs once per app copy) ---------------- */
+
+async function runSuite(root) {
+  const L = "[" + root.label + "] ";
+  const js = (...p) => path.join(root.dir, "js", ...p);
+
+  /* ----- js/util.js : Arabic normalization + pure helpers ----- */
+  const util = loadFns(js("util.js"),
+    ["normAr", "parseMoney", "parseQty", "esc", "isoDay", "unitLabel"]);
+  if (util.missing.length) {
+    await test(L + "util.js pure helpers extractable", () => {
+      assert.fail("not found in js/util.js: " + util.missing.join(", "));
+    });
+  } else {
+    const { normAr, parseMoney, parseQty, esc, isoDay, unitLabel } = util.fns;
+
+    await test(L + "normAr ة/ه", () => {
+      assert.equal(normAr("مدرسة"), "مدرسه");
+      assert.equal(normAr("مدرسه"), normAr("مدرسة"));
+    });
+    await test(L + "normAr همزات (إ أ آ)", () => {
+      assert.equal(normAr("إسلام"), "اسلام");
+      assert.equal(normAr("أحمد"), "احمد");
+      assert.equal(normAr("آمن"), "امن");
+    });
+    await test(L + "normAr تشكيل وتطويل", () => {
+      assert.equal(normAr("مُحَمَّد"), "محمد");
+      assert.equal(normAr("محمـــد"), "محمد");
+    });
+    await test(L + "normAr أرقام عربية وفارسية", () => {
+      assert.equal(normAr("١٢٣٤٥"), "12345");
+      assert.equal(normAr("۱۲۳۴۵"), "12345");
+      assert.equal(normAr("سكر ٥ كيلو"), "سكر 5 كيلو");
+    });
+    await test(L + "normAr ى/ي وؤ/ئ", () => {
+      assert.equal(normAr("على"), "علي");
+      assert.equal(normAr("مؤمن"), "مومن");
+      assert.equal(normAr("سائل"), "سايل");
+    });
+    await test(L + "normAr null/trim/lowercase", () => {
+      assert.equal(normAr(null), "");
+      assert.equal(normAr(undefined), "");
+      assert.equal(normAr("  ABC "), "abc");
+    });
+    await test(L + "parseMoney -> piasters", () => {
+      assert.equal(parseMoney("12.50"), 1250);
+      assert.equal(parseMoney("1,234.56"), 123456);
+      assert.equal(parseMoney("0.01"), 1);
+      assert.equal(parseMoney(""), 0);
+      assert.equal(parseMoney("abc"), 0);
+      assert.equal(parseMoney(null), 0);
+    });
+    await test(L + "parseQty -> milli", () => {
+      assert.equal(parseQty("1.250"), 1250);
+      assert.equal(parseQty("3"), 3000);
+      assert.equal(parseQty(""), 0);
+      assert.equal(parseQty(null), 0);
+    });
+    await test(L + "esc HTML-escapes", () => {
+      assert.equal(esc('<a href="x">&'), "&lt;a href=&quot;x&quot;&gt;&amp;");
+      assert.equal(esc(null), "");
+    });
+    await test(L + "isoDay / unitLabel", () => {
+      assert.equal(isoDay(new Date(2026, 0, 5)), "2026-01-05");
+      assert.equal(unitLabel("kg"), "كيلو");
+      assert.equal(unitLabel("carton"), "كرتونة");
+      assert.equal(unitLabel("piece"), "قطعة");
+    });
+  }
+
+  /* ----- scale barcode (added in parallel; guarded) ----- */
+  const scale = loadFns(js("util.js"), ["parseScaleBarcode"]);
+  if (!scale.fns.parseScaleBarcode) {
+    skip(L + "parseScaleBarcode", "not present in js/util.js yet");
+  } else {
+    const parse = scale.fns.parseScaleBarcode;
+    // Example from the spec: prefix 2, item 00123, weight 01500 g => qty 1.5.
+    // Exact layout/signature may vary, so try the plausible encodings and
+    // result shapes; pass if any yields item 123 with qty 1.5 (or 1500 g/milli).
+    const ean13 = (base12) => {
+      let s = 0;
+      for (let i = 0; i < 12; i++) s += Number(base12[i]) * (i % 2 ? 3 : 1);
+      return base12 + String((10 - (s % 10)) % 10);
+    };
+    const codes = [
+      "2001230015000",                  // 2 + 00123 + 001500 (6-digit grams) + check
+      "20012301500",                    // 2 + 00123 + 01500
+      ean13("200012301500"),            // 20 + 00123 + 01500 + check
+      ean13("210012301500"),            // 21 + 00123 + 01500 + check
+      "200123015000",                   // 2 + 00123 + 01500 + check(0)
+    ];
+    const argSets = (code) => [
+      [code], [code, { prefix: "2" }], [code, "2"],
+      [code, { scalePrefix: "2", prefix: "2" }],
+    ];
+    const qtyOk = (r) => r && typeof r === "object" && (
+      r.qty === 1.5 || r.quantity === 1.5 || r.weightKg === 1.5 ||
+      r.weight_kg === 1.5 || r.weight === 1.5 || r.weight === 1500 ||
+      r.milli === 1500 || r.qtyMilli === 1500 || r.grams === 1500 ||
+      r.weight_g === 1500);
+    const itemOk = (r) => {
+      const v = r.item ?? r.itemCode ?? r.code ?? r.plu ?? r.sku ??
+        r.productCode ?? r.barcode;
+      return v == null || String(v).includes("123");
+    };
+    await test(L + "parseScaleBarcode prefix2 item00123 weight01500g => qty 1.5", async () => {
+      for (const code of codes) {
+        for (const args of argSets(code)) {
+          let r;
+          try { r = await parse(...args); } catch (e) { continue; }
+          if (qtyOk(r) && itemOk(r)) return;
+        }
+      }
+      assert.fail("no candidate encoding parsed to item 123 / qty 1.5 — " +
+        "check the function's expected layout/signature");
+    });
+    await test(L + "parseScaleBarcode rejects non-scale barcode", async () => {
+      let r;
+      try { r = await parse("1234567890123"); } catch (e) { return; }
+      assert.ok(!r || r.isScale === false || !qtyOk(r),
+        "ordinary barcode should not parse as scale: " + JSON.stringify(r));
+    });
+    await test(L + "parseScaleBarcode exact shape / cfg gates", async () => {
+      // Current implementation: 13 digits, prefix "2", 5-digit item,
+      // 6-digit gram value, trailing check digit (not validated).
+      const r = await parse("2001230015000");
+      assert.equal(r.itemCode, "00123");
+      assert.equal(r.qty, 1.5);
+      assert.equal(r.milli, 1500);
+      assert.equal(await parse("2001230015000", { scale_enabled: false }), null);
+      assert.equal(await parse("200123001500"), null); // 12 digits
+      assert.equal(await parse("3001230015000"), null); // wrong prefix
+      const price = await parse("2001230015000", { scale_format: "price" });
+      assert.equal(price.kind, "price");
+      assert.equal(price.amount, 1500);
+    });
+  }
+
+  /* ----- js/money.js : line totals, invoice totals, payments ----- */
+  const S = { store: { vat_bp: 1400, vat_mode: "included" }, products: [], promos: [] };
+  const money = loadFns(js("money.js"),
+    ["vatBp", "vatMode", "lineTotal", "calcTotals", "payLabel", "salePayments"],
+    { S });
+  if (money.missing.length) {
+    await test(L + "money.js helpers extractable", () => {
+      assert.fail("not found in js/money.js: " + money.missing.join(", "));
+    });
+  } else {
+    const { lineTotal, calcTotals, payLabel, salePayments } = money.fns;
+
+    await test(L + "lineTotal = round(unit_price * milli / 1000)", () => {
+      assert.equal(lineTotal({ unit_price: 1000, milli: 1500 }), 1500);
+      assert.equal(lineTotal({ unit_price: 333, milli: 1500 }), 500); // 499.5 rounds up
+      assert.equal(lineTotal({ unit_price: 1, milli: 499 }), 0);
+      assert.equal(lineTotal({ unit_price: 1, milli: 500 }), 1);
+      assert.equal(lineTotal({ unit_price: 2500, milli: 3000 }), 7500);
+    });
+    await test(L + "calcTotals VAT included (14%)", () => {
+      S.store = { vat_bp: 1400, vat_mode: "included" };
+      const t = calcTotals([{ unit_price: 11400, milli: 1000 }], 0, 0, 0);
+      assert.equal(t.subtotal, 11400);
+      assert.equal(t.total, 11400);
+      assert.equal(t.vat, 1400);
+    });
+    await test(L + "calcTotals VAT added (14%)", () => {
+      S.store = { vat_bp: 1400, vat_mode: "added" };
+      const t = calcTotals([{ unit_price: 10000, milli: 1000 }], 0, 0, 0);
+      assert.equal(t.net, 10000);
+      assert.equal(t.vat, 1400);
+      assert.equal(t.total, 11400);
+    });
+    await test(L + "calcTotals discounts sum and cap at subtotal", () => {
+      S.store = { vat_bp: 1400, vat_mode: "included" };
+      const t = calcTotals([{ unit_price: 10000, milli: 1000 }], 1000, 500, 250);
+      assert.equal(t.disc, 1750);
+      assert.equal(t.net, 8250);
+      assert.equal(t.total, 8250);
+      assert.equal(t.vat, 1013); // round(8250 * 1400 / 11400)
+      const capped = calcTotals([{ unit_price: 5000, milli: 1000 }], 999999, 0, 0);
+      assert.equal(capped.disc, 5000);
+      assert.equal(capped.total, 0);
+      const neg = calcTotals([{ unit_price: 5000, milli: 1000 }], -100, 0, 0);
+      assert.equal(neg.disc, 0);
+      assert.equal(neg.total, 5000);
+    });
+    await test(L + "calcTotals empty cart", () => {
+      const t = calcTotals([], 100, 0, 0);
+      assert.equal(t.subtotal, 0);
+      assert.equal(t.total, 0);
+      assert.equal(t.vat, 0);
+    });
+    await test(L + "payLabel / salePayments", () => {
+      assert.equal(payLabel("cash"), "نقدي");
+      assert.equal(payLabel("credit"), "آجل (على العميل)");
+      assert.equal(payLabel("whatever"), "نقدي");
+      const split = salePayments({ total: 1000, payments: [
+        { method: "cash", amount: 500 }, { method: "card", amount: 300 },
+        { method: "cash", amount: 200 }, { method: "visa", amount: 0 }] });
+      assert.equal(split.cash, 700);
+      assert.equal(split.card, 300);
+      assert.equal(split.list.length, 3);
+      const legacy = salePayments({ total: 900, pay_method: "visa" });
+      assert.equal(legacy.visa, 900);
+      assert.equal(salePayments({}).list.length, 0);
+    });
+  }
+
+  /* ----- js/promo.js : pure promotion rules ----- */
+  const promo = loadFns(js("promo.js"),
+    ["promoActive", "promoDiscFor"], { S });
+  if (promo.missing.length) {
+    skip(L + "promo.js rules", "not found: " + promo.missing.join(", "));
+  } else {
+    const { promoActive, promoDiscFor } = promo.fns;
+    await test(L + "promoActive window", () => {
+      const at = "2026-12-19T12:00:00";
+      assert.equal(promoActive({ active: true }, at), true);
+      assert.equal(promoActive({ active: false }, at), false);
+      assert.equal(promoActive({ starts_at: "2026-12-20T00:00:00" }, at), false);
+      assert.equal(promoActive({ ends_at: "2026-12-18T00:00:00" }, at), false);
+      assert.equal(promoActive(
+        { starts_at: "2026-12-01T00:00:00", ends_at: "2026-12-31T00:00:00" }, at), true);
+    });
+    await test(L + "promoDiscFor percent/amount/bxgy/qty_break", () => {
+      const line = { milli: 3000, unit_price: 500 };
+      assert.equal(promoDiscFor({ kind: "percent", value_bp: 1000 }, line, 10000), 1000);
+      assert.equal(promoDiscFor({ kind: "amount", value_amount: 99999 }, line, 10000), 10000);
+      // buy 2 get 1: 3 units at 500 piasters -> 500 off
+      assert.equal(promoDiscFor(
+        { kind: "bxgy", buy_milli: 2000, free_milli: 1000 }, line, 1500), 500);
+      // bundle of 3 for 1200 instead of 1500 -> 300 off
+      assert.equal(promoDiscFor(
+        { kind: "qty_break", min_qty_milli: 3000, bundle_price: 1200 }, line, 1500), 300);
+      assert.equal(promoDiscFor({ kind: "unknown" }, line, 1500), 0);
+    });
+  }
+
+  /* ----- CSV: parseCsv (inventory import) + cell escaping ----- */
+  const csv = loadFns(js("views", "inventory.js"), ["stripBom", "parseCsv"]);
+  if (!csv.fns.parseCsv) {
+    skip(L + "parseCsv", "not found in js/views/inventory.js");
+  } else {
+    const parseCsv = csv.fns.parseCsv;
+    await test(L + "parseCsv basic + quoted comma/quote", () => {
+      assert.deepEqual(parseCsv('name,price\n"سكر, أبيض",25\n"قال ""تمام""",10'),
+        [["name", "price"], ["سكر, أبيض", "25"], ['قال "تمام"', "10"]]);
+    });
+    await test(L + "parseCsv semicolon delimiter, BOM, CRLF, blank rows", () => {
+      assert.deepEqual(parseCsv("\ufeffname;price\r\nسكر;25\r\n\r\n"),
+        [["name", "price"], ["سكر", "25"]]);
+    });
+  }
+
+  // Cell escaping: dedicated helper if one appears, else the inline
+  // escaping in _bkCsv (day-export) is the code under test.
+  const escHelper = ["csvCell", "escapeCsv", "csvEscape", "csvField"]
+    .map((n) => ({ n, f: loadFns(js("util.js"), [n]).fns[n] ||
+                      loadFns(js("api.js"), [n]).fns[n] }))
+    .find((x) => x.f);
+  if (escHelper) {
+    await test(L + escHelper.n + " escapes quotes/commas", () => {
+      const out = String(escHelper.f('a,"b"'));
+      assert.ok(out.includes('""'), "quotes doubled: " + out);
+      assert.ok(out.startsWith('"') && out.endsWith('"'), "cell quoted: " + out);
+    });
+  } else {
+    skip(L + "csv cell-escape helper", "no csvCell/escapeCsv helper exported yet");
+  }
+
+  const bk = loadFns(js("api.js"), ["_bkCsv"], escHelper ? { csvCell: escHelper.f } : {});
+  if (!bk.fns._bkCsv) {
+    skip(L + "_bkCsv escaping", "not found in js/api.js");
+  } else {
+    await test(L + "_bkCsv quotes cells and doubles inner quotes", () => {
+      const out = bk.fns._bkCsv({ today_sales: [{
+        invoice_no: 7, type: "sale", created_at: "2026-12-19", total: 12345,
+        pay_method: "cash", cashier_name: 'a,"b"', customer_name: "عميل",
+        synced: true }] });
+      const lines = out.split("\r\n");
+      assert.equal(lines[0],
+        "invoice_no,type,created_at,total,pay_method,cashier,customer,synced");
+      assert.ok(lines[1].includes('"a,""b"""'), "escaped cell in: " + lines[1]);
+      assert.ok(lines[1].includes("123.45"), "total formatted: " + lines[1]);
+    });
+  }
+}
+
+for (const root of roots) await runSuite(root);
+
+console.log("\n" + passed + " passed, " + failed + " failed, " + skipped + " skipped");
+if (failed) {
+  console.log("Failures:\n  " + failures.join("\n  "));
+  process.exitCode = 1;
+}

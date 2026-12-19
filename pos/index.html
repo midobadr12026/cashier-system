@@ -1,11 +1,18 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
+<meta charset="utf-8" />
+<!-- سياسة أمان المحتوى (CSP): الافتراضي من نفس الموقع بس، والاتصال مسموح لمشروع Supabase بتاع المحل وخطوط Google بس.
+     'unsafe-inline' لازمة حالياً عشان سكربت الثيم والسكربت اللي في آخر الصفحة والستايلات inline الموجودة أصلاً؛
+     شيلها محتاج نقل السكربتات والستايلات دي لملفات خارجية الأول. لو مشروع Supabase اتغيّر لازم تحدّث connect-src هنا.
+     CSP: same-origin by default; connect only to this store's Supabase project; Google Fonts is the only external source.
+     'unsafe-inline' is required by the existing inline theme/end scripts and inline styles; removing it
+     requires moving those to external files first. Changing the Supabase project requires updating connect-src. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; connect-src 'self' https://javdpzrooqbubpxcsvas.supabase.co wss://javdpzrooqbubpxcsvas.supabase.co; worker-src 'self' blob:; manifest-src 'self'; base-uri 'self'; form-action 'self'" />
 <script>
 /* الثيم المختار بيتطبق قبل أول رسم عشان مفيش وميض */
 try{ var _t = localStorage.getItem("pos_theme"); if(_t === "light" || _t === "dark") document.documentElement.setAttribute("data-theme", _t); }catch(e){}
 </script>
-<meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />

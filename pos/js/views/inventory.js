@@ -1,7 +1,7 @@
 import { auditRecord, flushOutbox, isCloud, loadProducts, outboxPut, refreshPending, sbRpc } from "../api.js";
 import { S } from "../config.js";
 import { dbGet, dbPut, idbTx } from "../db.js";
-import { $, esc, fmtN, fmtP, fmtPnum, normAr, parseMoney, parseQty, qtyLabel, toast, uid, unitLabel } from "../util.js";
+import { $, csvCell, esc, fmtN, fmtP, fmtPnum, normAr, parseMoney, parseQty, qtyLabel, toast, uid, unitLabel } from "../util.js";
 import { prodById, renderCats, renderProducts, addToCart } from "./cashier.js";
 import { printLabels } from "../print.js";
 
@@ -577,7 +577,7 @@ async function renderImportPanel(){
   var card = document.createElement("div");
   card.className = "card"; card.id = "importPanel"; card.style.marginBottom = "16px";
   card.innerHTML = '<h3 style="margin-top:0">استيراد الأصناف من ملف</h3>'
-    + '<p class="hint-line">ملف Excel ‏(.xlsx) أو CSV بأعمدة: اسم، باركود، تصنيف، وحدة، سعر الشراء، سعر البيع، رصيد (عربي أو إنجليزي). الصنف اللي باركوده موجود هيتحدّث، والجديد هيتضاف. مفيش حاجة بتتكتب قبل ما تدوس استيراد.</p>'
+    + '<p class="hint-line">ملف Excel ‏(.xlsx) أو CSV بأعمدة: اسم، باركود، تصنيف، وحدة، سعر الشراء، سعر البيع، رصيد (عربي أو إنجليزي). الصنف اللي باركوده موجود هيتحدّث، والجديد هيتضاف. مفيش حاجة بتتكتب قبل ما تدوس استيراد. الحد الأقصى لحجم الملف 10 ميجا.</p>'
     + '<div class="toolbar"><input type="file" id="impFile" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />'
     + '<button class="btn-ghost btn-sm" id="impTplBtn">تحميل نموذج CSV</button>'
     + '<button class="btn-ghost btn-sm" id="impPreviewBtn">معاينة الملف</button>'
@@ -596,8 +596,8 @@ function impTemplate(){
     ["لبن جهينة ١ لتر","6221031001234","ألبان","علبة","18.50","22.00","24"],
     ["شيبسي كبير","6223001234567","سناكس","قطعة","5.00","7.50","60"]
   ];
-  var lines = [head.join(",")].concat(rows.map(function(r){
-    return r.map(function(c){ var s = String(c); return /[",\n]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s; }).join(",");
+  var lines = [head.map(csvCell).join(",")].concat(rows.map(function(r){
+    return r.map(csvCell).join(",");
   }));
   var csv = "\ufeff" + lines.join("\r\n") + "\r\n";
   var blob = new Blob([csv], { type:"text/csv;charset=utf-8" });
@@ -612,6 +612,14 @@ function impTemplate(){
 async function impPreview(){
   var f = $("impFile");
   if(!f || !f.files || !f.files[0]){ toast("اختار ملف الأول."); return; }
+  if(f.files[0].size > 10 * 1024 * 1024){
+    IMP.res = null;
+    var runBtn0 = $("impRunBtn"); if(runBtn0) runBtn0.disabled = true;
+    toast("الملف كبير أوي — الحد الأقصى 10 ميجا.");
+    impOut('<div class="notice bad">الملف أكبر من الحد الأقصى (10 ميجا). قسّمه أو صغّره وجرّب تاني.</div>');
+    f.value = "";
+    return;
+  }
   impOut('<div class="mini">بنقرا الملف…</div>');
   IMP.name = f.files[0].name || "";
   var rows = null;

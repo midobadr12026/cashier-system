@@ -1,6 +1,6 @@
 import { S } from "../config.js";
 import * as PM from "../paymethods.js";
-import { $, esc, fmtP, normAr, qtyLabel, toast } from "../util.js";
+import { $, esc, fmtP, normAr, parseScaleBarcode, qtyLabel, toast } from "../util.js";
 import { renderCart, setPayMethod, setSplitMode, updateChange } from "./cart.js";
 
 function renderCats(){
@@ -62,9 +62,42 @@ $("barcodeInput").addEventListener("keydown", function(e){
   renderProducts();   // القارئ بيكتب بسرعة وينتهي بـ Enter: بعد المسح القائمة بترجع كاملة
   if(!code) return;
   var prod = S.products.filter(function(x){ return String(x.barcode)===code || String(x.item_code||"")===code; })[0];
-  if(prod){ hideEncodePrompt(); addToCart(prod.id, null); toast("اتضاف: "+prod.name); }
-  else showUnknownBarcode(code);
+  if(prod){ hideEncodePrompt(); if(addToCart(prod.id, null)) toast("اتضاف: "+prod.name); return; }
+  /* ملصق ميزان: الكود نفسه مش باركود صنف، جواه كود الصنف والوزن أو السعر.
+     المطابقة العادية فوق ليها الأولوية، ولو الصنف مش موجود بنرجع لرسالة
+     الباركود غير المعروف زي ما هي. */
+  var sc = parseScaleBarcode(code, S.cfg);
+  if(sc){
+    var sp = findScaleProduct(sc.itemCode);
+    if(sp){
+      hideEncodePrompt();
+      var milli = sc.kind==="weight" ? sc.milli
+        : (sp.sell_price>0 ? Math.round(sc.amount*1000/sp.sell_price) : 0);
+      if(milli<=0){ toast("مش قادر أحسب كمية "+sp.name+" من ملصق الميزان — راجع سعر البيع."); return; }
+      if(addToCart(sp.id, milli)) toast("اتضاف: "+sp.name+" — "+qtyLabel(milli, sp.unit));
+      return;
+    }
+  }
+  showUnknownBarcode(code);
 });
+
+/* صنف ملصق الميزان: كود الصنف اللي في الملصق ممكن يكون متسجل في المحل
+   زي ما هو، أو من غير أصفار على الشمال، أو بأصفار زيادة، أو بالبادئة قبله
+   (زي "200123"). بنجرّب المطابقة الحرفية الأول وبعدين الرقمية. */
+function findScaleProduct(itemCode){
+  var prefix = String((S.cfg && S.cfg.scale_prefix) || "2");
+  var tries = [itemCode, prefix+itemCode];
+  for(var i=0;i<tries.length;i++){
+    var hit = S.products.filter(function(x){ return String(x.barcode)===tries[i] || String(x.item_code||"")===tries[i]; })[0];
+    if(hit) return hit;
+  }
+  var num = itemCode.replace(/^0+/,"") || "0";
+  return S.products.filter(function(x){
+    return [String(x.barcode||""), String(x.item_code||"")].some(function(v){
+      return /^\d+$/.test(v) && (v.replace(/^0+/,"") || "0")===num;
+    });
+  })[0];
+}
 
 
 
@@ -104,16 +137,17 @@ function prodById(id){ return S.products.filter(function(p){ return p.id===id; }
 
 function addToCart(pid, milli){
   var p = prodById(pid);
-  if(!p) return;
+  if(!p) return false;
   var add = milli || 1000;
   var factor = p.unit==="carton" ? (p.carton_factor||1) : 1;
   var line = S.cart.filter(function(l){ return l.pid===pid && l.unit_price===p.sell_price; })[0];
   var have = line ? line.milli : 0;
   var needBase = (have + add) * factor;
-  if(needBase > (p.stock_milli||0)){ toast("المخزون مش كافي في "+p.name+" — المتاح "+qtyLabel(p.stock_milli||0,p.unit)); return; }
+  if(needBase > (p.stock_milli||0)){ toast("المخزون مش كافي في "+p.name+" — المتاح "+qtyLabel(p.stock_milli||0,p.unit)); return false; }
   if(line) line.milli += add;
   else S.cart.push({ pid:pid, name:p.name, unit:p.unit, factor:factor, milli:add, unit_price:p.sell_price });
   renderCart();
+  return true;
 }
 
 
