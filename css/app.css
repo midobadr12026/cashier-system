@@ -478,3 +478,124 @@ body.nav-hidden .nav-toggle .bars i{background:#fff}
 .toggle-btn.open{background:var(--green-soft);border-color:var(--green);color:var(--ink)}
 .toggle-btn .tv{color:var(--ink2);font-weight:700;font-size:12.5px}
 @media (max-width:900px){ .toggle-btn{flex:1 1 100%} }
+
+/* ============================================================
+   مرحلة ١ — إعادة تصميم UI/UX (2026-12-19)
+   نظام تصميم موحّد + تجاوب فعلي: كاشير / تابلت / موبايل.
+   CSS فقط — كل الكلاسات والـIDs القديمة شغالة زي ما هي.
+   ============================================================ */
+:root{
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:24px;
+  --radius-sm:10px; --radius-lg:18px;
+  --focus-ring:0 0 0 3px rgba(11,107,79,.35);
+  --font-ar:'Tajawal','Segoe UI',system-ui,-apple-system,'Noto Sans Arabic',sans-serif;
+  --font-head:'Cairo','Tajawal','Segoe UI',system-ui,sans-serif;
+  --tap:44px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){ --green:#22a67c; --ink2:#b9cec3; --line:#33463d; --focus-ring:0 0 0 3px rgba(34,166,124,.45); }
+}
+:root[data-theme="dark"]{ --green:#22a67c; --ink2:#b9cec3; --line:#33463d; --focus-ring:0 0 0 3px rgba(34,166,124,.45); }
+
+body{font-family:var(--font-ar);line-height:1.55}
+h1,h2,h3,.head-font,.kpi .num,.prod .pprice,.totals .grand{font-family:var(--font-head)}
+/* الأرقام دايماً LTR جوه الواجهة العربية */
+.kpi .num,.prod .pprice,.line-total,.qty-ctrl b,.totals .row b,.totals .grand span:last-child,
+.cb-total,.cb-count,.stat-line b,.bar-row .val,.plan-box .price{
+  direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums;
+}
+/* حالة تركيز واضحة للكيبورد والريموت */
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{
+  outline:2px solid var(--green);outline-offset:2px;box-shadow:var(--focus-ring);
+}
+.card{border-radius:var(--radius-lg)}
+.chip{min-height:38px}
+.cat-chip{min-height:var(--tap);padding:8px 18px;font-weight:700}
+.prod{border-radius:var(--radius);transition:border-color .15s,box-shadow .15s,transform .05s}
+.prod:hover{box-shadow:var(--shadow)}
+.prod:active{transform:scale(.98)}
+.pay-btn{min-height:52px;font-weight:800}
+.mode-toggle button{min-height:48px}
+.toggle-btn{min-height:48px}
+#checkoutBtn{min-height:56px;border-radius:var(--radius-sm);box-shadow:0 6px 18px rgba(11,107,79,.28)}
+.cart-card .totals .grand{font-size:23px}
+.qty-ctrl button{width:var(--tap);height:var(--tap);min-height:var(--tap)}
+.del-line{width:var(--tap);min-height:var(--tap)}
+@media (prefers-reduced-motion: reduce){
+  *{transition:none!important;animation:none!important}
+}
+
+/* ---------- كاشير واسع ≥1200: سلة أعرض ثابتة، أصناف أكبر ---------- */
+@media (min-width:1200px){
+  .pos-layout{grid-template-columns:minmax(0,1fr) 400px;gap:18px}
+  .prod-grid{grid-template-columns:repeat(auto-fill,minmax(152px,1fr));gap:12px}
+  .prod{min-height:128px;padding:14px}
+  .cart-card{top:16px;max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}
+  .cart-lines{max-height:none}
+}
+
+/* ---------- تابلت 761–1199: قائمة أيقونات + سلة ثابتة 320–340 ---------- */
+@media (min-width:761px) and (max-width:1199px){
+  .sidebar{width:78px;padding:16px 8px}
+  .sidebar .brand{justify-content:center;padding:4px 0 14px}
+  .sidebar .brand .brand-txt,.sidebar .build-stamp,#footSub{display:none}
+  .nav-btn{justify-content:center;padding:12px 0;font-size:0;gap:0}
+  .nav-btn svg{width:24px;height:24px}
+  .sidebar .foot .nav-btn{font-size:0}
+  .main{padding:14px 14px 34px}
+  .pos-layout{grid-template-columns:minmax(0,1fr) 330px;gap:14px}
+  .prod-grid{grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:10px}
+  .cart-card{position:sticky;top:12px;max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain}
+  .cart-lines{max-height:none}
+  .search-row .grow{min-width:150px}
+}
+
+/* ---------- موبايل وتابلت صغير ≤760: تحسينات فوق الدرج والشريط السفلي ---------- */
+@media (max-width:760px){
+  /* مساحة تحت عشان شريط السلة العائم والشريط السفلي ما يغطوش المحتوى */
+  .app{padding-bottom:calc(152px + env(safe-area-inset-bottom))}
+  /* البحث والباركود في متناول الإبهام: لاصقين فوق أثناء التمرير */
+  .search-row{position:sticky;top:calc(98px + env(safe-area-inset-top));z-index:80;
+    background:var(--surface);padding:8px 0 4px;margin-bottom:8px}
+  .search-row input{min-height:52px;font-size:16px}
+  /* الأقسام ظاهرة دايماً في صف واحد بيتمرر بالعرض */
+  .cat-chips{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;
+    scrollbar-width:none;padding-bottom:6px;margin-bottom:10px}
+  .cat-chips::-webkit-scrollbar{display:none}
+  .cat-chip{flex:0 0 auto;min-height:var(--tap)}
+  /* أهداف لمس أكبر في السلة والدفع */
+  .btn-sm{min-height:var(--tap)}
+  .cart-line .qty-ctrl button{min-width:var(--tap);min-height:var(--tap)}
+  .cart-line .del-line{min-width:var(--tap);min-height:var(--tap)}
+  .pay-methods{grid-template-columns:1fr 1fr;gap:10px}
+  /* زر الإتمام لاصق فوق الشريطين السفليين طول ما السلة ظاهرة */
+  #checkoutBtn{position:sticky;bottom:calc(146px + env(safe-area-inset-bottom));z-index:6}
+  /* شريط السلة العائم: إجمالي + دخول للسلة، فوق الشريط السفلي دايماً */
+  .cart-bar{min-height:62px;bottom:calc(74px + env(safe-area-inset-bottom));padding:12px 16px}
+  .cart-bar .cb-total{font-size:18px}
+  .cart-bar .cb-go{font-weight:800;font-size:13.5px}
+  .card{padding:14px}
+  .kpi .num{font-size:24px}
+}
+
+/* ---------- موبايل ≤600: عمود واحد، أصناف عمودين كبار ---------- */
+@media (max-width:600px){
+  .pos-layout{grid-template-columns:minmax(0,1fr);gap:12px}
+  .prod-grid{grid-template-columns:1fr 1fr;gap:10px}
+  .prod{min-height:136px;padding:14px 12px;border-radius:var(--radius)}
+  .prod .pname{font-size:15.5px}
+  .prod .pprice{font-size:19px}
+  .prod .pstock{font-size:12.5px}
+  .mode-toggle button{font-size:14px;padding:10px 6px}
+  .totals{font-size:15px}
+  .cart-card .totals .grand{font-size:22px}
+  .auth-card,.lock-card{padding:24px 18px}
+}
+
+/* موبايل ضيق جداً ≤360: نفس العمودين بحشو أقل */
+@media (max-width:360px){
+  .main{padding:8px 8px 16px}
+  .prod-grid{gap:8px}
+  .prod{padding:12px 10px;min-height:126px}
+  .prod .pname{font-size:14.5px}
+}
