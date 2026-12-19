@@ -82,7 +82,6 @@ function syncActiveFromView(){
 }
 
 function applyActiveToView(){
-  ensureFxUI();
   var c = ensureCarts();
   S.cart = c.lines;
   if($("discType")) $("discType").value = c.discType || "percent";
@@ -192,13 +191,14 @@ function closeCart(id){
 }
 
 /* الفاتورة اتطبعـت: بنقفل تابها ونفتح تاب جديد فاضي */
-function finishActiveCart(){
-  var idx = -1;
-  for(var i=0;i<S.carts.length;i++) if(S.carts[i].id===S.activeCartId) idx = i;
+function finishActiveCart(soldId){
+  var idx = -1, targetId = soldId || S.activeCartId;
+  for(var i=0;i<S.carts.length;i++) if(S.carts[i].id===targetId) idx = i;
+  var wasActive = (targetId===S.activeCartId);
   if(idx>=0) S.carts.splice(idx,1);
   var c = newCartObj();
   S.carts.push(c);
-  S.activeCartId = c.id;
+  if(wasActive || !S.carts.some(function(x){ return x.id===S.activeCartId; })) S.activeCartId = c.id;
   applyActiveToView();
   resetPanelToggles();
 }
@@ -229,14 +229,12 @@ async function restoreCarts(){
   /* سطور السلة اللي مش من أصناف المحل الحالي بتتشال، والسليم بيفضل — بسطر واحد بيقول كده */
   try{
     var prods = await dbAll("products");
-    var known = {};
-    for(var i=0;i<prods.length;i++){ if(prods[i] && prods[i].id && prods[i].store_id===S.store.id) known[prods[i].id] = true; }
+    var foreign = {};
+    for(var i=0;i<prods.length;i++){ if(prods[i] && prods[i].id && prods[i].store_id && prods[i].store_id!==S.store.id) foreign[prods[i].id] = true; }
     var dropped = 0;
     for(var c=0;prods.length && c<S.carts.length;c++){
-      var lines = S.carts[c].lines || [];
-      var keep = lines.filter(function(l){ return l && known[l.pid]; });
-      dropped += lines.length - keep.length;
-      S.carts[c].lines = keep;
+      var lines = S.carts[c].lines || (S.carts[c].lines = []);
+      for(var j=lines.length-1;j>=0;j--){ if(lines[j] && foreign[lines[j].pid]){ lines.splice(j,1); dropped++; } }
     }
     if(dropped){
       try{ saveCarts(); }catch(e){ console.warn("[cart:restoreCarts:save-after-drop]", e); }
@@ -592,12 +590,13 @@ $("modeReturn").addEventListener("click", function(){ document.body.classList.ad
 /* ---- إتمام البيع ---- */
 
 $("checkoutBtn").addEventListener("click", async function(){
-  ensureCarts(); /* الإتمام على الفاتورة الظاهرة النشطة، زي الضغط على الزرار بالظبط */
+  var active = ensureCarts(); /* الإتمام على الفاتورة الظاهرة النشطة، زي الضغط على الزرار بالظبط */
+  var cartLines = active.lines.slice(); /* نسخة لحظة الضغط: أي استرجاع/تبديل ماكينة أو تاب بعد كده ما يغيّرش اللي بيتباع */
   if(!S.shift){ toast("افتح وردية الأول من صفحة الوردية."); switchView("shift"); return; }
-  if(!S.cart.length){ toast("السلة فاضية — ضيف صنف الأول."); return; }
-  var sub=0; S.cart.forEach(function(l){ sub += lineTotal(l); });
+  if(!cartLines.length){ toast("السلة فاضية — ضيف صنف الأول."); return; }
+  var sub=0; cartLines.forEach(function(l){ sub += lineTotal(l); });
   var disc = currentDiscount(sub);
-  var tot = calcTotals(S.cart, disc, promoTotal(S.cart), pointsPi());
+  var tot = calcTotals(cartLines, disc, promoTotal(cartLines), pointsPi());
   var plan = payPlan(tot);
   if(plan.error){ toast(plan.error); return; }
   if((plan.credit||0) > 0){
@@ -614,8 +613,8 @@ $("checkoutBtn").addEventListener("click", async function(){
     if(_block){ toast(_block); return; }
   }
   var sid = uid();
-  var hasOverride = S.cart.some(function(l){ return !!l.override; });
-  var go = function(){ commitSale(tot, plan, sid); };
+  var hasOverride = cartLines.some(function(l){ return !!l.override; });
+  var go = function(){ commitSale(tot, plan, sid, cartLines, active.id); };
   if(hasOverride){
     window.__posApprOps = [{ kind:"price_override", op_id:sid, amount:tot.subtotal }];
     requireManager("تعديل سعر يدوي — محتاج موافقة المدير", go, true);
@@ -643,7 +642,8 @@ function salePayload(sale, lines){
 }
 
 
-async function commitSale(tot, plan, sid){
+async function commitSale(tot, plan, sid, cartLines, activeId){
+  var srcLines = (cartLines && cartLines.length) ? cartLines : ensureCarts().lines;
   var cl = await claimRegister();
   if(cl && cl.error){ if(/مفتوحة/.test(cl.error)) showMachineBlocked(cl.error); else toast(cl.error); return; }
   if(isCloud()){
@@ -652,7 +652,7 @@ async function commitSale(tot, plan, sid){
     if(Number(blk.next) > Number(blk.block_end)){ toast("الماكينة خلصت أرقام الفواتير بتاعتها — وصّل النت مرة واحدة عشان تاخد أرقام جديدة."); return; }
   }
   var saleId = sid || uid(), now = new Date().toISOString(), reg = String(S.store.register_id||"1");
-  var lines = S.cart.map(function(l){
+  var lines = srcLines.map(function(l){
     var lp = linePromo(l);
     return { product_id:l.pid, name:l.name, unit:l.unit, factor:l.factor, milli:l.milli, unit_price:l.unit_price,
       line_total:lineTotal(l)-lp.disc, discount:lp.disc, promo:lp.name||null, override:!!l.override };
@@ -664,7 +664,7 @@ async function commitSale(tot, plan, sid){
     subtotal:tot.subtotal, discount:tot.disc, vat:tot.vat, vat_bp:vatBp(), vat_mode:vatMode(),
     total:tot.total, paid:plan.paid, change:plan.change, created_at:now, void:false, synced:!isCloud(),
     inv_disc:tot.invDisc, promo_disc:tot.promoDisc, approval:S.approval||null,
-    price_notes:(S.cart.filter(function(l){ return !!l.override; }).map(function(l){
+    price_notes:(srcLines.filter(function(l){ return !!l.override; }).map(function(l){
       var pr = prodById(l.pid) || {};
       return { name:l.name, paid:l.unit_price, current:(pr.sell_price||0) };
     })) };
@@ -716,7 +716,7 @@ async function commitSale(tot, plan, sid){
       }
     }catch(e){ console.error("[cart:commitSale:customer-balance-points]", e); toast("الفاتورة اتسجلت، بس رصيد العميل ونقاطه ما اتحدّثوش على الجهاز."); }
   }
-  finishActiveCart();
+  finishActiveCart(activeId);
   focusBarcode();
   await loadProducts();
   renderCart(); renderProducts(); renderShiftChip(); renderShiftBanner();

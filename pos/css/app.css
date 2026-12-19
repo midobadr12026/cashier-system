@@ -1056,6 +1056,16 @@ html,body{overflow-x:clip;max-width:100%}
 .machine-blocked-actions .btn-primary{min-height:52px;padding:0 28px;font-size:17px}
 .machine-blocked-others{display:flex;flex-direction:column;gap:8px;margin-top:14px}
 .machine-blocked-others .btn-ghost{min-height:48px}
+.machine-picker-list{display:flex;flex-direction:column;gap:8px;margin-top:14px;text-align:start}
+.machine-picker-row{display:flex;align-items:center;gap:10px;min-height:56px;padding:10px 14px;border:2px solid var(--border,#d5e2e4);border-radius:14px;background:var(--card,#fff);color:var(--text,#123);font:inherit;cursor:pointer;width:100%}
+.machine-picker-row.selected{border-color:var(--teal,#0e7c86);background:rgba(14,124,134,.08)}
+.machine-picker-row:disabled{opacity:.45;cursor:not-allowed}
+.machine-picker-row:focus-visible{outline:3px solid var(--amber,#e8a33d);outline-offset:2px}
+.machine-picker-name{flex:1;color:var(--muted,#5a6b6e)}
+.machine-picker-status{font-size:13px;font-weight:700}
+.machine-picker-status.status-free{color:var(--green,#1c8a4d)}
+.machine-picker-status.status-mine-open{color:var(--amber,#b7791f)}
+.machine-picker-status.status-elsewhere{color:var(--red,#c0392b)}
 
 /* ---- سايدبار أعرض + إخفاء/إظهار بالهامبرجر (طلب المالك) ---- */
 @media (min-width:761px){

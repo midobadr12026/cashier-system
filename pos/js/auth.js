@@ -1,4 +1,4 @@
-import { claimRegister, deviceBackupDaily, deviceRegister, showMachineBlocked, ensureInvoiceBlock, flushOutbox, isCloud, isNetworkError, loadBranches, loadCustomers, loadPerms, loadProducts, loadPromos, loadShift, refreshPending, sbRpc, scopeLocalStore, switchBranch } from "./api.js";
+import { deviceBackupDaily, pickMachineAtEntry, ensureInvoiceBlock, flushOutbox, isCloud, isNetworkError, loadBranches, loadCustomers, loadPerms, loadProducts, loadPromos, loadShift, refreshPending, sbRpc, scopeLocalStore, switchBranch } from "./api.js";
 import { S, can } from "./config.js";
 import { dbAll, metaSet } from "./db.js";
 import { renderAll, switchView } from "./router.js";
@@ -35,16 +35,11 @@ async function startSession(){
   try { await withTimeout(loadProducts(), 6000); } catch(e){ cloudDown = true; S.online = false; }
   try { await withTimeout(loadPerms(), 6000); } catch(e){ cloudDown = true; }
   try { await withTimeout(loadShift(), 3000); } catch(e){ console.error("[auth:startSession:load-shift]", e); toast("مش قادر أقرأ الوردية المفتوحة على الجهاز — راجع صفحة الوردية قبل البيع."); }
-  /* الماكينة: كل جهاز بياخد رقمه واسمه من السيرفر، وبعدها بنمسح أي صف محلي لمحل تاني */
-  try {
-    var _reg = await withTimeout(deviceRegister(), 6000);
-    if(_reg && _reg.error){ showMachineBlocked(_reg.message || "مفيش ماكينة متاحة للجهاز ده — ضيف ماكينة من الإعدادات أو اختار ماكينة موجودة."); }
-    else if(_reg && S.store){
-      S.store.register_id = String(_reg.number);
-      var _cl = await withTimeout(claimRegister(), 6000).catch(function(){ return null; });
-      if(_cl && _cl.error) showMachineBlocked(_cl.error);
-    }
-  } catch(e){ console.error("[auth:startSession:device-register]", e); }
+  /* الماكينة: عند الدخول بنعرض الماكينات الشغالة بالترتيب وحالتها، وأول
+     ماكينة فاضية مختارة مبدئياً (مش الماكينة اللي الجهاز كان مربوط بيها).
+     أوفلاين بنكمل بالماكينة المحفوظة. وبعدها بنمسح أي صف محلي لمحل تاني */
+  try { await pickMachineAtEntry(); }
+  catch(e){ console.error("[auth:startSession:machine-picker]", e); }
   try { await withTimeout(scopeLocalStore(), 4000); } catch(e){ console.error("[auth:startSession:scope-local-store]", e); }
   try { setTimeout(function(){ deviceBackupDaily(); }, 3000); } catch(e){ console.warn("[auth:startSession:schedule-device-backup]", e); }
   /* جلسة مستعادة من «تذكرني»: S.store بيكون نسخة مختصرة — بنجيب صف المحل كامل من السيرفر

@@ -464,10 +464,53 @@ async function runSuite(root) {
       assert.ok(/function renderCart\(\)\{\s*ensureCarts\(\);/.test(cartMod.src),
         "renderCart draws the active invoice");
       const commitAt = cartMod.src.indexOf("async function commitSale");
-      const finishAt = cartMod.src.indexOf("finishActiveCart();", commitAt);
+      const finishAt = cartMod.src.indexOf("finishActiveCart(activeId);", commitAt);
       const catchAt = cartMod.src.indexOf("} catch(err){", commitAt);
       assert.ok(catchAt > commitAt && finishAt > catchAt,
         "cart clears only after the sale transaction succeeds");
+    });
+  }
+  /* ----- machine picker at entry: first free in order, occupied disabled ----- */
+  {
+    const mp = loadFns(js("api.js"), ["machinePickerModel"], {});
+    await test(L + "machine picker preselects first free even if bound to machine 5", () => {
+      assert.deepEqual(mp.missing, []);
+      const m = mp.fns.machinePickerModel([
+        { number: 5, name: "خمسة", active: true, open_live: false, is_mine: true },
+        { number: 1, name: "واحد", active: true, open_live: false, is_mine: false },
+        { number: 2, name: "اتنين", active: true, open_live: true, is_mine: false },
+        { number: 3, name: "تلاتة", active: false, open_live: false, is_mine: false },
+      ]);
+      assert.deepEqual(m.rows.map(r => r.number), [1, 2, 5], "active only, ordered");
+      assert.equal(m.preselect, 1, "machine 1 free wins over previous binding to 5");
+      assert.equal(m.rows[1].status, "elsewhere");
+      assert.equal(m.rows[1].selectable, false, "open elsewhere disabled");
+      assert.equal(m.direct, null);
+    });
+    await test(L + "machine picker: single free machine enters directly, mine-open selectable", () => {
+      const one = mp.fns.machinePickerModel([
+        { number: 1, name: "واحد", active: true, open_live: false, is_mine: false }]);
+      assert.equal(one.direct, 1);
+      const mine = mp.fns.machinePickerModel([
+        { number: 1, name: "واحد", active: true, open_live: true, is_mine: true },
+        { number: 2, name: "اتنين", active: true, open_live: true, is_mine: false }]);
+      assert.equal(mine.rows[0].status, "mine-open");
+      assert.equal(mine.rows[0].selectable, true);
+      assert.equal(mine.preselect, 1, "no free machine: fall back to mine-open");
+      const none = mp.fns.machinePickerModel([
+        { number: 1, name: "واحد", active: true, open_live: true, is_mine: false }]);
+      assert.equal(none.preselect, null);
+      assert.equal(none.direct, null);
+    });
+    await test(L + "entry flow uses picker, confirm rebinds then claims", () => {
+      const authSrc = fs.readFileSync(js("auth.js"), "utf8");
+      assert.ok(authSrc.includes("await pickMachineAtEntry()"), "startSession shows picker");
+      assert.ok(!authSrc.includes("deviceRegister()"), "no silent bound-machine entry");
+      const apiSrc = mp.src;
+      const enterAt = apiSrc.indexOf("async function enterMachine");
+      assert.ok(apiSrc.indexOf("chooseMachine(number)", enterAt) <
+                apiSrc.indexOf("claimRegister()", enterAt), "choose (rebind) before claim");
+      assert.ok(apiSrc.includes("machines === null) return null"), "offline keeps saved machine");
     });
   }
   await test(L + "restoreCarts cannot overwrite items added while restoring", () => {
@@ -475,6 +518,30 @@ async function runSuite(root) {
     assert.ok(src.includes("!hasLinesNow && !hadLinesBefore"), "saved carts do not replace live items");
     assert.ok(src.includes("prods.length && c<S.carts.length"), "prune skipped until products loaded");
     assert.ok(src.includes("cartsRestoredFor === S.store.id"), "restore reruns per store/branch");
+  });
+  await test(L + "machine switch then add then checkout reads the shown lines", () => {
+    const src = fs.readFileSync(js("views", "cart.js"), "utf8");
+    assert.ok(!src.includes("ensureFxUI"), "no call to the removed currency UI helper (it threw before rebind/render, leaving stale cart UI)");
+    assert.ok(src.includes("var cartLines = active.lines.slice()"), "checkout snapshots shown lines at click time");
+    assert.ok(src.includes("commitSale(tot, plan, sid, cartLines, active.id)"), "snapshot passed to commitSale");
+    assert.ok(!/async function commitSale[\s\S]*?var lines = S\.cart\.map/.test(src), "commitSale does not re-read S.cart after awaits");
+    assert.ok(src.includes("foreign[lines[j].pid]"), "restore prune removes only provably foreign-store lines, in place");
+    /* simulate: signed in, machine-lock overlay -> choose machine 1 (register change + S.cart reset paths), add, checkout */
+    let seq2 = 0;
+    const S2 = { cart: [], carts: null, activeCartId: null, store: { id: "st1", register_id: "5" } };
+    const m2 = loadFns(js("views", "cart.js"), ["newCartObj", "ensureCarts"], { S: S2, uid: () => "m" + (++seq2) });
+    const shown = m2.fns.ensureCarts();          /* invoice tab on screen */
+    S2.store.register_id = "1";                  /* chose machine 1 from overlay */
+    S2.cart = [];                                /* re-login/branch-style reset detaches S.cart */
+    m2.fns.ensureCarts();                        /* addToCart syncs first */
+    S2.cart.push({ pid: "p260", milli: 1000, unit_price: 26000 });
+    const active = m2.fns.ensureCarts();         /* checkout syncs first */
+    const cartLines = active.lines.slice();
+    assert.equal(active, shown);
+    assert.equal(cartLines.length, 1);
+    assert.equal(cartLines[0].unit_price, 26000);
+    S2.carts = [{ id: "other", lines: [] }]; S2.activeCartId = "other"; /* late restore/tab swap */
+    assert.equal(cartLines.length, 1, "snapshot survives later cart swaps");
   });
 }
 

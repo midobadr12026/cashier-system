@@ -243,6 +243,121 @@ async function chooseMachine(number){
   return r;
 }
 
+/* نموذج اختيار الماكينة عند الدخول (دالة نقية للاختبار):
+   الماكينات الشغالة بس، مرتبة بالرقم. الحالة: فاضية / مفتوحة على الجهاز ده /
+   مفتوحة في مكان تاني (مش قابلة للاختيار). الاختيار المبدئي أول ماكينة
+   فاضية بالترتيب — حتى لو الجهاز مربوط قبل كده بماكينة تانية. */
+function machinePickerModel(machines){
+  var rows = (machines || []).filter(function(m){ return m && m.active; })
+    .slice().sort(function(a,b){ return Number(a.number) - Number(b.number); })
+    .map(function(m){
+      var status = m.open_live ? (m.is_mine ? "mine-open" : "elsewhere") : "free";
+      return { number:Number(m.number), name:m.name || "", status:status, selectable:status !== "elsewhere" };
+    });
+  var firstFree = rows.filter(function(r){ return r.status === "free"; })[0];
+  var mineOpen = rows.filter(function(r){ return r.status === "mine-open"; })[0];
+  return {
+    rows: rows,
+    preselect: firstFree ? firstFree.number : (mineOpen ? mineOpen.number : null),
+    direct: (rows.length === 1 && rows[0].status === "free") ? rows[0].number : null
+  };
+}
+
+/* تثبيت الجهاز على ماكينة مختارة وبعدها المطالبة بيها (claim) */
+async function enterMachine(number){
+  var r = await chooseMachine(number);
+  if(!r || !r.number) throw new Error((r && (r.message || r.error)) || "مش قادر أربط الجهاز بالماكينة دي");
+  var cl = await claimRegister();
+  if(cl && cl.error) throw new Error(cl.error);
+  return r;
+}
+
+/* اختيار الماكينة عند الدخول: بنعرض الماكينات الشغالة بالترتيب وحالتها،
+   وأول ماكينة فاضية مختارة مبدئياً. ماكينة واحدة فاضية = دخول مباشر.
+   أوفلاين أو القائمة مش متاحة = بنكمل بالماكينة المحفوظة من غير حظر. */
+async function pickMachineAtEntry(){
+  if(!isCloud() || !S.sbToken || !S.store) return null;
+  var machines = await withTimeout(machinesList(), 6000).catch(function(){ return null; });
+  if(machines === null) return null; /* أوفلاين/تحديث القاعدة لسة: الماكينة المحفوظة تكمل */
+  if(!machines.length){
+    /* محل من غير أي ماكينة: deviceRegister بيعمل ماكينة 1 بس، أو بيرجع error واضح */
+    var reg = await withTimeout(deviceRegister(), 6000).catch(function(){ return null; });
+    if(reg && reg.error){ showMachineBlocked(reg.message || "مفيش ماكينة متاحة للجهاز ده — ضيف ماكينة من الإعدادات."); return reg; }
+    if(reg && S.store){
+      S.store.register_id = String(reg.number);
+      var cl0 = await withTimeout(claimRegister(), 6000).catch(function(){ return null; });
+      if(cl0 && cl0.error) showMachineBlocked(cl0.error);
+    }
+    return reg;
+  }
+  var model = machinePickerModel(machines);
+  if(!model.rows.length){ showMachineBlocked("كل الماكينات متوقفة — شغّل ماكينة من الإعدادات الأول."); return { error:"no_active_machine" }; }
+  if(model.direct !== null){
+    try { return await enterMachine(model.direct); }
+    catch(e){ showMachineBlocked(String((e && e.message) || e)); return { error:"claim", message:String((e && e.message) || e) }; }
+  }
+  return new Promise(function(resolve){
+    var selected = model.preselect;
+    function render(note){
+      var old = document.getElementById("machinePicker"); if(old) old.remove();
+      var ov = document.createElement("div");
+      ov.id = "machinePicker"; ov.className = "machine-blocked"; ov.setAttribute("role","dialog");
+      ov.setAttribute("aria-label","اختيار الماكينة");
+      var labels = { "free":"فاضية", "mine-open":"مفتوحة على الجهاز ده", "elsewhere":"مفتوحة في مكان تاني" };
+      ov.innerHTML = '<div class="machine-blocked-card">'
+        + '<div class="machine-blocked-icon">🖥️</div>'
+        + '<h2>اختار الماكينة</h2>'
+        + '<p class="mini">أول ماكينة فاضية بالترتيب مختارة جاهز، وتقدر تختار أي ماكينة فاضية تانية.</p>'
+        + (note ? '<p class="mini" style="color:var(--red)">' + esc(note) + '</p>' : '')
+        + '<div class="machine-picker-list" role="radiogroup">'
+        + model.rows.map(function(r){
+            var sel = r.number === selected;
+            return '<button type="button" role="radio" aria-checked="'+(sel?"true":"false")+'"'
+              + ' class="machine-picker-row'+(sel?" selected":"")+'" data-num="'+r.number+'"'
+              + (r.selectable ? "" : " disabled") + '>'
+              + '<b>ماكينة ' + fmtN(r.number) + '</b>'
+              + '<span class="machine-picker-name">' + esc(r.name) + '</span>'
+              + '<span class="machine-picker-status status-' + r.status + '">' + labels[r.status] + '</span>'
+              + '</button>';
+          }).join("")
+        + '</div>'
+        + '<div class="machine-blocked-actions"><button class="btn-primary" id="mpEnter"'
+        + (selected === null ? " disabled" : "") + '>'
+        + (selected === null ? "مفيش ماكينة فاضية" : "دخول على ماكينة " + fmtN(selected)) + '</button></div>'
+        + (selected === null ? '<p class="mini">كل الماكينات مفتوحة في أماكن تانية — اقفل واحدة من هناك وبعدين حدّث الصفحة، أو ضيف ماكينة جديدة من الإعدادات.</p>' : '')
+        + '</div>';
+      document.body.appendChild(ov);
+      ov.querySelectorAll(".machine-picker-row:not([disabled])").forEach(function(b){
+        b.addEventListener("click", function(){ selected = Number(b.getAttribute("data-num")); render(note); });
+      });
+      var enterBtn = ov.querySelector("#mpEnter");
+      if(enterBtn && selected !== null) enterBtn.addEventListener("click", async function(){
+        enterBtn.disabled = true; enterBtn.textContent = "جاري الدخول…";
+        try{
+          var r = await enterMachine(selected);
+          ov.remove();
+          toast("دخلت على ماكينة " + fmtN(r.number) + (r.name ? " — " + r.name : ""));
+          renderAll();
+          resolve(r);
+        }catch(e){
+          /* الماكينة اتاخدت في نفس اللحظة أو المطالبة اترفضت: نحدّث القائمة ونعرض من جديد */
+          var fresh = await machinesList().catch(function(){ return null; });
+          if(fresh && fresh.length){
+            model = machinePickerModel(fresh);
+            selected = model.preselect;
+            render(String((e && e.message) || e));
+          } else {
+            ov.remove(); showMachineBlocked(String((e && e.message) || e)); resolve({ error:"claim" });
+          }
+        }
+      });
+      var first = ov.querySelector(".machine-picker-row.selected") || enterBtn;
+      if(first) first.focus();
+    }
+    render("");
+  });
+}
+
 /* شاشة حظر واضحة: الماكينة مفتوحة في مكان تاني أو مفيش ماكينة متاحة.
    إعادة محاولة + اختيار ماكينة تانية مُعدّة لو موجودة. */
 async function showMachineBlocked(message){
@@ -987,4 +1102,4 @@ async function deviceBackupDaily(){
   }catch(e){ console.error("[api:deviceBackupDaily]", e); }
 }
 
-export { isNetworkError, sbConfigured, withTimeout, setApprovalPrompt, sbRpc, auditRecord, outboxPut, pendingCount, refreshPending, syncing, flushOutbox, restoreToken, isCloud, loadProducts, loadCustomers, loadPromos, loadPerms, loadShift, renderSyncPanel, loadBranches, switchBranch, deviceId, instanceId, deviceRegister, machinesList, chooseMachine, showMachineBlocked, scopeLocalStore, claimRegister, ensureInvoiceBlock, blockLeft, snapshotNow, lastSnapshot, wipedCheck, exportDayCsv, exportFullJson, serverBackups, serverBackupGet, serverBackupRestore, deviceSnapshotTake, deviceSnapshots, deviceSnapshotGet, deviceBackupDaily };
+export { isNetworkError, sbConfigured, withTimeout, setApprovalPrompt, sbRpc, auditRecord, outboxPut, pendingCount, refreshPending, syncing, flushOutbox, restoreToken, isCloud, loadProducts, loadCustomers, loadPromos, loadPerms, loadShift, renderSyncPanel, loadBranches, switchBranch, deviceId, instanceId, deviceRegister, machinesList, chooseMachine, machinePickerModel, pickMachineAtEntry, showMachineBlocked, scopeLocalStore, claimRegister, ensureInvoiceBlock, blockLeft, snapshotNow, lastSnapshot, wipedCheck, exportDayCsv, exportFullJson, serverBackups, serverBackupGet, serverBackupRestore, deviceSnapshotTake, deviceSnapshots, deviceSnapshotGet, deviceBackupDaily };
