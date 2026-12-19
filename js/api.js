@@ -564,7 +564,9 @@ async function loadPerms(){
 
 function isCloud(){ return S.mode==="supabase" && sbConfigured(); }
 
-async function loadCustomers(){
+var _custWarnAt = 0;
+async function loadCustomers(opts){
+  opts = opts || {};
   if(isCloud()){
     try {
       var rows = await sbRpc("pos_customers", { p_token:S.sbToken });
@@ -575,7 +577,21 @@ async function loadCustomers(){
           rows.forEach(function(c){ t.objectStore("customers").put(c); });
         });
       }
-    } catch(e){ console.warn("[api:loadCustomers:server-fetch-cache-fallback]", e); }
+      if(!Array.isArray(rows)) throw new Error("رد السيرفر مش قائمة عملاء");
+      S.customersStale = false;
+    } catch(e){
+      /* الفشل مش صامت: بنكمل بالكاش المحلي (أوفلاين) بس بننبّه إن
+         الأرصدة ممكن تكون قديمة — مهم خصوصًا قبل البيع بالآجل.
+         التنبيه بيتهدّى دقيقة عشان ما يزعجش مع كل تحميل، إلا لو
+         اللي بينادي طلب تنبيه فوري (opts.forceWarn). */
+      console.warn("[api:loadCustomers:server-fetch-cache-fallback]", e);
+      S.customersStale = true;
+      var now = Date.now();
+      if(opts.forceWarn || now - _custWarnAt > 60000){
+        _custWarnAt = now;
+        toast(opts.warnMsg || "مش قادر أحدّث بيانات العملاء من السيرفر — شغال بالنسخة المحفوظة على الجهاز، والأرصدة ممكن تكون قديمة.");
+      }
+    }
   }
   /* تنضيف: أي عميل مش تابع للمحل الحالي بيتشال من الجهاز — عميل محل قديم أو محل اتشال */
   try{

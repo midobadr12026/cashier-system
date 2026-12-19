@@ -599,7 +599,7 @@ $("checkoutBtn").addEventListener("click", async function(){
     if(!_cu0){ toast("البيع بالآجل محتاج اختيار عميل."); return; }
     /* الرصيد بيتحدّث من السيرفر قبل البيع بالآجل لو فيه نت — عشان ما نسمحش ببيع السيرفر هيرفضه */
     if(isCloud() && S.online){
-      try{ await loadCustomers(); await loadCustomersLocal(); }catch(e){ console.error("[cart:checkout:credit-customer-refresh]", e); toast("مش قادر أحدّث بيانات العميل قبل البيع بالآجل — شغال بالبيانات المحفوظة."); }
+      try{ await loadCustomers({ forceWarn:true, warnMsg:"مش قادر أحدّث بيانات العميل من السيرفر قبل البيع بالآجل — شغال بالبيانات المحفوظة، والرصيد ممكن يكون قديم." }); await loadCustomersLocal(); }catch(e){ console.error("[cart:checkout:credit-customer-refresh]", e); toast("مش قادر أحدّث بيانات العميل قبل البيع بالآجل — شغال بالبيانات المحفوظة."); }
       _cu0 = custById(_cu0.id);
       if(!_cu0 || !customerInStore(_cu0)){ toast("العميل اللي مختاره مش تابع للمحل ده — اختار عميل تاني."); return; }
     }

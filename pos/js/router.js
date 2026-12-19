@@ -33,6 +33,7 @@ function switchView(v){
     return;
   }
   S.view = v;
+  try{ if(window.POS && window.POS.closeDrawer) window.POS.closeDrawer(); }catch(e){}
   try{
     var _rm = JSON.parse(localStorage.getItem("pos_remember_v1")||"null");
     if(_rm && _rm.userId){ _rm.view = v; localStorage.setItem("pos_remember_v1", JSON.stringify(_rm)); }

@@ -1,6 +1,6 @@
 import { S } from "../config.js";
 import * as PM from "../paymethods.js";
-import { $, esc, fmtP, normAr, parseScaleBarcode, prodThumb, qtyLabel, toast, unitLabel } from "../util.js";
+import { $, esc, fmtP, normAr, paintPaged, parseScaleBarcode, prodThumb, qtyLabel, toast, unitLabel } from "../util.js";
 import { renderCart, setPayMethod, setSplitMode, updateChange } from "./cart.js";
 
 function renderCats(){
@@ -16,6 +16,8 @@ function renderCats(){
   }
 }
 
+var PROD_PAGE = 60;
+var prodPage = { shown: PROD_PAGE }, _prodLastKey = null;
 function renderProducts(){
   // البحث والباركود بيضيّقوا القائمة المحلية كل ما يتكتب حرف — من غير أي اتصال بالسيرفر
   var q = ($("searchInput").value||"").trim() || ($("barcodeInput").value||"").trim();
@@ -34,7 +36,9 @@ function renderProducts(){
     return (S.cat==="الكل" || p.category===S.cat) &&
       (!nq || normAr(p.name).indexOf(nq)>=0 || normAr(p.barcode).indexOf(nq)>=0 || normAr(p.item_code||"").indexOf(nq)>=0);
   });
-  $("prodGrid").innerHTML = list.map(function(p){
+  var key = (S.cat||"") + "|" + nq;
+  if(key !== _prodLastKey){ _prodLastKey = key; prodPage = { shown: PROD_PAGE }; } /* بحث/قسم جديد: العداد يرجع للأول */
+  paintPaged($("prodGrid"), list, function(p){
     var low = (p.stock_milli||0) <= (p.min_milli||0);
     var out = (p.stock_milli||0) <= 0;
     var th = prodThumb(p.name);
@@ -43,12 +47,14 @@ function renderProducts(){
       +'<span class="pname">'+esc(p.name)+'</span>'
       +'<span class="punit">'+esc(unitLabel(p.unit))+'</span>'
       +'<span class="prow"><span class="pprice">'+fmtP(p.sell_price)+'</span><span class="padd" aria-hidden="true">+</span></span></button>';
-  }).join("");
+  }, { state:prodPage, pageSize:PROD_PAGE, moreTag:"div", unit:"صنف", repaint:renderProducts,
+       after:function(){
+         var bs = document.querySelectorAll(".prod");
+         for(var i=0;i<bs.length;i++){
+           bs[i].addEventListener("click", function(){ addToCart(this.getAttribute("data-pid"), null); });
+         }
+       } });
   $("noProd").classList.toggle("hidden", list.length>0);
-  var bs = document.querySelectorAll(".prod");
-  for(var i=0;i<bs.length;i++){
-    bs[i].addEventListener("click", function(){ addToCart(this.getAttribute("data-pid"), null); });
-  }
 }
 
 $("searchInput").addEventListener("input", renderProducts);

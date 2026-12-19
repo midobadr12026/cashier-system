@@ -1,6 +1,6 @@
 import { flushOutbox, isCloud, loadProducts, sbRpc } from "../api.js";
 import { S, can } from "../config.js";
-import { $, esc, fmtP, fmtPnum, parseMoney, parseQty, qtyLabel, toast, uid, dateStr, timeStr, dateTimeStr } from "../util.js";
+import { $, esc, fmtP, fmtPnum, pageState, paintPaged, parseMoney, parseQty, qtyLabel, toast, uid, dateStr, timeStr, dateTimeStr } from "../util.js";
 import { prodById } from "./cashier.js";
 
 
@@ -24,18 +24,26 @@ async function loadSuppliers(){
   $("recSupplier").innerHTML = opts;
 }
 
-async function loadPOs(){
-  POS = (await sbRpc("pos_po_list", { p_token:S.sbToken })) || [];
-  $("poBody").innerHTML = POS.map(function(o){
+var poPage = pageState();
+function paintPOs(){
+  paintPaged($("poBody"), POS, function(o){
     return '<tr><td>'+fmtPnum(o.po_no)+'</td><td>'+esc(o.supplier_name)+'</td>'
       + '<td>'+(o.status==="received"?'<span class="badge ok">مستلم</span>':(o.status==="cancelled"?'<span class="badge low">ملغي</span>':'<span class="badge warn">مسودة</span>'))+'</td>'
       + '<td>'+fmtP(o.expected_total)+'</td><td>'+String(o.created_at).slice(0,10)+'</td>'
       + '<td>'+(o.status==="draft"?'<button class="btn-green btn-sm" data-receive="'+esc(o.id)+'">استلام</button>':'—')+'</td></tr>';
-  }).join("") || '<tr><td colspan="6" class="empty-note">مفيش أوامر شراء لسه.</td></tr>';
+  }, { state:poPage, colspan:6, unit:"أمر شراء", repaint:paintPOs,
+       empty:'<tr><td colspan="6" class="empty-note">مفيش أوامر شراء لسه.</td></tr>',
+       after:function(){
+         document.querySelectorAll("[data-receive]").forEach(function(b){
+           b.addEventListener("click", function(){ startReceive(this.getAttribute("data-receive")); });
+         });
+       } });
+}
 
-  document.querySelectorAll("[data-receive]").forEach(function(b){
-    b.addEventListener("click", function(){ startReceive(this.getAttribute("data-receive")); });
-  });
+async function loadPOs(){
+  POS = (await sbRpc("pos_po_list", { p_token:S.sbToken })) || [];
+  poPage = pageState(); /* بيانات جديدة: العداد يرجع للأول */
+  paintPOs();
 }
 
 

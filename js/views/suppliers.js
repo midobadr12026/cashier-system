@@ -1,6 +1,6 @@
 import { isCloud, sbRpc } from "../api.js";
 import { S, can } from "../config.js";
-import { $, esc, fmtP, fmtPnum, parseMoney, toast } from "../util.js";
+import { $, esc, fmtP, fmtPnum, pageState, paintPaged, parseMoney, toast } from "../util.js";
 import * as SPM from "../supplierpaymethods.js";
 
 
@@ -40,6 +40,7 @@ function supMatches(s, q){
   return name.indexOf(q) >= 0 || name.toLowerCase().indexOf(q.toLowerCase()) >= 0 || (phone && phone.indexOf(qq) >= 0);
 }
 
+var supPage = pageState(), _supLastQ = null;
 function renderSupList(){
   if(!can("purchase_manage")){
     $("supBody").innerHTML = '<tr><td colspan="4" class="empty-note">مالكش صلاحية المشتريات.</td></tr>';
@@ -49,7 +50,8 @@ function renderSupList(){
   var _rows = SUPPLIERS.filter(function(s){ return supMatches(s, _q); });
   var _clr = $("supSearchClear");
   if(_clr) _clr.classList.toggle("hidden", !_q);
-  $("supBody").innerHTML = _rows.map(function(s){
+  if(_q !== _supLastQ){ _supLastQ = _q; supPage = pageState(); } /* بحث جديد: العداد يرجع للأول */
+  paintPaged($("supBody"), _rows, function(s){
     return '<tr><td><b>'+esc(s.name)+'</b>'+(s.phone?'<br><span class="mini">'+esc(s.phone)+'</span>':'')+'</td>'
       + '<td>'+esc(s.phone||"—")+'</td>'
       + '<td><b>'+fmtP(s.balance)+'</b></td>'
@@ -57,26 +59,28 @@ function renderSupList(){
       +   '<button class="btn-ghost btn-sm" data-supview="'+esc(s.id)+'">كشف حساب</button> '
       +   '<button class="btn-ghost btn-sm" data-supedit="'+esc(s.id)+'">تعديل</button>'
       + '</td></tr>';
-  }).join("") || ('<tr><td colspan="4" class="empty-note">'
-      + (_q ? "مفيش موردين مطابقين للبحث." : "مفيش موردين — ضيف أول مورد من الفورم فوق.") + '</td></tr>');
-
-  document.querySelectorAll("[data-supview]").forEach(function(b){
-    b.addEventListener("click", function(){ openSupplier(this.getAttribute("data-supview")); });
-  });
-  document.querySelectorAll("[data-supedit]").forEach(function(b){
-    b.addEventListener("click", function(){
-      var id = this.getAttribute("data-supedit");
-      var s = SUPPLIERS.filter(function(x){ return x.id===id; })[0];
-      if(!s) return;
-      $("supId").value = s.id;
-      $("supName").value = s.name;
-      $("supPhone").value = s.phone||"";
-      $("supNotes").value = s.notes||"";
-      $("supOpening").value = (s.opening_balance/100);
-      $("supFormTitle").textContent = "تعديل مورد: " + s.name;
-      $("supName").focus();
-    });
-  });
+  }, { state:supPage, colspan:4, unit:"مورد", repaint:renderSupList,
+       empty:'<tr><td colspan="4" class="empty-note">'
+         + (_q ? "مفيش موردين مطابقين للبحث." : "مفيش موردين — ضيف أول مورد من الفورم فوق.") + '</td></tr>',
+       after:function(){
+         document.querySelectorAll("[data-supview]").forEach(function(b){
+           b.addEventListener("click", function(){ openSupplier(this.getAttribute("data-supview")); });
+         });
+         document.querySelectorAll("[data-supedit]").forEach(function(b){
+           b.addEventListener("click", function(){
+             var id = this.getAttribute("data-supedit");
+             var s = SUPPLIERS.filter(function(x){ return x.id===id; })[0];
+             if(!s) return;
+             $("supId").value = s.id;
+             $("supName").value = s.name;
+             $("supPhone").value = s.phone||"";
+             $("supNotes").value = s.notes||"";
+             $("supOpening").value = (s.opening_balance/100);
+             $("supFormTitle").textContent = "تعديل مورد: " + s.name;
+             $("supName").focus();
+           });
+         });
+       } });
 }
 
 $("supForm").addEventListener("submit", async function(e){

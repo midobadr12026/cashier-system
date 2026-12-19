@@ -151,14 +151,21 @@ function paintPaged(el, rows, rowHTML, o){
   var list = rows.slice(0, o.state.shown);
   el.innerHTML = list.map(rowHTML).join("") || o.empty || "";
   if(rows.length > list.length){
-    var tr = document.createElement("tr");
-    tr.innerHTML = '<td colspan="'+(o.colspan||1)+'" style="text-align:center;padding:12px">'
-      + '<button type="button" class="btn-ghost btn-sm" data-paged-more="1">عرض المزيد ('+fmtN(rows.length-list.length)+' متبقي)</button>'
-      + '<div class="mini" style="margin-top:6px">ظاهر '+fmtN(list.length)+' من '+fmtN(rows.length)+(o.unit ? ' '+o.unit : '')+'</div></td>';
+    var moreBtn = '<button type="button" class="btn-ghost btn-sm" data-paged-more="1">عرض المزيد ('+fmtN(rows.length-list.length)+' متبقي)</button>'
+      + '<div class="mini" style="margin-top:6px">ظاهر '+fmtN(list.length)+' من '+fmtN(rows.length)+(o.unit ? ' '+o.unit : '')+'</div>';
+    var tr;
+    if(o.moreTag === "div"){ /* شبكات الكروت (مش جدول): صف عرض كامل تحت الكروت */
+      tr = document.createElement("div");
+      tr.style.cssText = "grid-column:1/-1;text-align:center;padding:12px";
+      tr.innerHTML = moreBtn;
+    } else {
+      tr = document.createElement("tr");
+      tr.innerHTML = '<td colspan="'+(o.colspan||1)+'" style="text-align:center;padding:12px">' + moreBtn + '</td>';
+    }
     el.appendChild(tr);
     var b = tr.querySelector("[data-paged-more]");
     if(b) b.addEventListener("click", function(){
-      o.state.shown += PAGE_SIZE;
+      o.state.shown += (o.pageSize || PAGE_SIZE);
       if(o.repaint) o.repaint();
     });
   }
