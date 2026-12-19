@@ -1163,3 +1163,91 @@ input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appea
   .cart-line .cthumb{width:40px;height:40px}
   .cart-line .qty-ctrl{margin-inline-start:auto}
 }
+
+/* ============================================================
+   شكل الكاشير التاني (body.pos2) — شاشة مقسومة زي نقاط البيع:
+   لوحة منتجات غامقة + لوحة فاتورة فاتحة. نفس العناصر والمنطق،
+   الشكل الأول هو الافتراضي والتبديل بيتحفظ على الجهاز.
+   ============================================================ */
+.cart-head,.pos2-count{display:none}
+body.pos2 #view-pos .pos-layout{grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);gap:16px;align-items:start}
+/* الفاتورة يمين والمنتجات شمال زي الصورة المرجعية (RTL: العمود الأول يمين) */
+body.pos2 #view-pos .pos-layout>.cart-card{grid-column:1;grid-row:1}
+body.pos2 #view-pos .pos-layout>div:first-child{grid-column:2;grid-row:1;min-width:0}
+
+/* ---- لوحة المنتجات الغامقة ---- */
+body.pos2 #view-pos .pos-layout>div:first-child>.card{
+  background:linear-gradient(180deg,#0d5a68,#083f49);border:none;border-radius:20px;
+  padding:16px;box-shadow:0 18px 40px rgba(8,63,73,.30)}
+body.pos2 .search-row label{color:#bfe0e5}
+body.pos2 .search-row input{background:#fff;border-color:transparent;color:#16323a}
+body.pos2 #shortcutHint{color:#9fc6cc!important}
+body.pos2 #camScanBtn{background:rgba(255,255,255,.12);color:#fff;border:1.5px solid rgba(255,255,255,.35)}
+body.pos2 .cat-chips{flex-wrap:wrap;overflow:visible}
+body.pos2 .cat-chip{background:rgba(255,255,255,.14);border:1.5px solid rgba(255,255,255,.25);color:#e6f4f5;box-shadow:none}
+body.pos2 .cat-chip .cat-count{color:#9fc6cc}
+body.pos2 .cat-chip.active{background:#fff;color:#0b5563;border-color:transparent}
+body.pos2 .cat-chip.active .cat-count{color:#5d7882}
+body.pos2 .prod-grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px}
+body.pos2 .prod2{background:#fff;border:2px solid transparent;border-radius:14px;padding:14px 10px 12px;
+  display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;min-height:132px}
+body.pos2 .prod2:hover{border-color:var(--amber);transform:translateY(-2px)}
+body.pos2 .prod2 .pname{font-size:15px;font-weight:800;color:#16323a;line-height:1.45}
+body.pos2 .prod2 .pprice2{margin-top:auto;width:100%;background:linear-gradient(135deg,#0e7c86,#0b5563);
+  color:#fff;font-weight:900;font-size:19px;border-radius:10px;padding:8px 6px;
+  direction:ltr;unicode-bidi:isolate}
+body.pos2 .prod2 .pstock2{font-size:12.5px;color:#5d7882;font-weight:700}
+body.pos2 .prod2 .pstock2.low{color:var(--red)}
+body.pos2 .prod2.out{opacity:.75}
+body.pos2 .prod2.out .pprice2{background:#8fa6ab}
+body.pos2 #noProd{color:#d7ecee}
+body.pos2 .pos-idle{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.35);color:#e6f4f5}
+
+/* ---- لوحة الفاتورة الفاتحة: سطور جدول ---- */
+body.pos2 .cart-card{background:#fff;border:1.5px solid var(--line);border-radius:20px;padding:18px}
+:root[data-theme="dark"] body.pos2 .cart-card{background:var(--surface)}
+body.pos2 .cart-head{display:flex;align-items:center;gap:11px;padding:4px 12px 8px;
+  font-size:12.5px;font-weight:800;color:var(--ink2);border-bottom:1.5px solid var(--line)}
+body.pos2 .cart-head .ch-nm{flex:1 1 110px;min-width:0}
+body.pos2 .cart-head .ch-qty{flex:none;width:122px;text-align:center}
+body.pos2 .cart-head .ch-total{flex:none;min-width:74px;text-align:center}
+body.pos2 .cart-head .ch-act{flex:none;width:88px}
+body.pos2 .cart-lines{gap:0}
+body.pos2 .cart-line{background:transparent;border:none;border-bottom:1px solid var(--line);
+  border-radius:0;padding:10px 12px;flex-wrap:wrap;max-width:100%}
+body.pos2 .cart-line .cthumb{display:none}
+body.pos2 .cart-line .nm{flex:1 1 110px;min-width:0}
+body.pos2 .cart-line .qty-ctrl{flex:none}
+body.pos2 .cart-line .line-total{flex:none;min-width:74px;text-align:center;white-space:nowrap}
+body.pos2 .cart-line .del-line{flex:none;width:40px;min-height:40px}
+
+/* صندوق الإجمالي الكبير الغامق + عدد الأصناف */
+body.pos2 .totals .grand{background:linear-gradient(135deg,#0d5a68,#083f49);color:#fff;
+  border-radius:16px;padding:16px;align-items:center;flex-wrap:wrap;gap:6px 14px}
+body.pos2 .totals .grand span:last-child{font-size:36px;font-weight:900;color:#fff}
+body.pos2 .pos2-count{display:block;width:100%;order:3;font-size:13px;color:#bfe0e5;font-weight:700}
+
+/* طرق الدفع باينة على طول في الشكل التاني، والحفظ/الطباعة كبير */
+body.pos2 #payBlock.hidden{display:block!important}
+body.pos2 #tgPay{display:none}
+body.pos2 .pay-methods{grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
+body.pos2 #checkoutBtn{height:72px;font-size:21px;background:linear-gradient(135deg,#0e7c86,#0b5563);
+  box-shadow:0 16px 30px rgba(11,85,99,.38)}
+
+/* ---- موبايل: المنتجات فوق والفاتورة تحتها، سكرول واحد للصفحة ---- */
+@media (max-width:900px){
+  body.pos2 #view-pos .pos-layout{grid-template-columns:minmax(0,1fr)}
+  body.pos2 #view-pos .pos-layout>div:first-child{grid-column:1;grid-row:1}
+  body.pos2 #view-pos .pos-layout>.cart-card{grid-column:1;grid-row:2}
+}
+@media (max-width:760px){
+  body.pos2 #view-pos .pos-layout>div:first-child>.card{padding:12px;border-radius:18px}
+  body.pos2 .prod-grid{grid-template-columns:1fr 1fr;gap:10px}
+  body.pos2 .prod2{min-height:124px;padding:12px 8px 10px}
+  body.pos2 .prod2 .pprice2{font-size:17px}
+  body.pos2 .cart-card{padding:14px 12px}
+  body.pos2 .cart-head{display:none}
+  body.pos2 .cart-line{gap:8px;padding:10px 4px}
+  body.pos2 .cart-line .qty-ctrl{margin-inline-start:auto}
+  body.pos2 .totals .grand span:last-child{font-size:30px}
+}

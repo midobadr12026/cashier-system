@@ -324,6 +324,12 @@ function renderCart(){
   $("tVatLbl").textContent = "ضريبة القيمة المضافة ("+vatPctLabel()+(vatMode()==="included"?" — مشمولة":"")+")";
   $("tVat").textContent = fmtP(tot.vat);
   $("tGrand").textContent = fmtP(tot.total);
+  var pc = $("pos2Count");
+  if(pc){
+    var qtyMilli = 0;
+    S.cart.forEach(function(l){ qtyMilli += (l.milli||0); });
+    pc.textContent = S.cart.length ? (fmtN(S.cart.length) + " صنف · " + fmtN(qtyMilli/1000) + " قطعة") : "";
+  }
   renderCustPicker();
   updateChange();
   renderCartTabs();

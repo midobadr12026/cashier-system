@@ -642,7 +642,7 @@ async function runSuite(root) {
 
   await test(L + "mobile tables: stacked cards, no letter-by-letter squeeze", () => {
     const css = fs.readFileSync(path.join(root.dir, "css", "app.css"), "utf8");
-    const mobile = css.slice(css.lastIndexOf("@media (max-width:760px)"));
+    const mobile = css.slice(css.indexOf("@media (max-width:760px)", css.indexOf("الهاتف: الجداول كروت مكدسة")));
     assert.ok(mobile.includes("grid-template-columns:minmax(0,1fr) minmax(0,1fr)"), "row becomes 2-col card grid");
     assert.ok(mobile.includes("content:attr(data-label)"), "column label above value");
     assert.ok(mobile.includes("word-break:normal"), "no letter-by-letter wrap");
@@ -779,6 +779,23 @@ async function runSuite(root) {
     assert.ok(api.includes("same_device"), "same-device stale claim does not block");
     const auth = fs.readFileSync(js("auth.js"), "utf8");
     assert.ok(auth.includes("resetMachineEntry()"), "full logout resets, user switch does not");
+  });
+
+  /* ----- second cashier layout (switchable, remembered per device) ----- */
+  await test(L + "cashier layout 2 toggle + split screen, layout 1 stays default", () => {
+    const cs = fs.readFileSync(js("views", "cashier.js"), "utf8");
+    assert.ok(cs.includes('localStorage.getItem("pos_layout") === "2"'), "layout remembered per device");
+    assert.ok(cs.includes('localStorage.setItem("pos_layout"'), "toggle persists choice");
+    assert.ok(cs.includes('"layoutBtn"') && cs.includes("الشكل التاني") && cs.includes("الشكل الأول"), "topbar toggle button");
+    assert.ok(cs.includes('classList.toggle("pos2"'), "body.pos2 switch");
+    assert.ok(cs.includes("prod2") && cs.includes("pprice2") && cs.includes("pstock2"), "layout2 product card markup");
+    assert.ok(cs.includes("posLayout2() || !!q"), "layout2 grid always visible");
+    const cart = fs.readFileSync(js("views", "cart.js"), "utf8");
+    assert.ok(cart.includes("pos2Count"), "items count in total box");
+    const css = fs.readFileSync(path.join(root.dir, "css", "app.css"), "utf8");
+    assert.ok(css.includes("body.pos2 #view-pos .pos-layout"), "split-screen grid");
+    assert.ok(css.includes("body.pos2 #payBlock.hidden{display:block!important}"), "payment methods always shown in layout2");
+    assert.ok(css.includes(".cart-head,.pos2-count{display:none}"), "layout2 extras hidden in layout1");
   });
 
 }

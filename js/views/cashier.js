@@ -3,6 +3,27 @@ import * as PM from "../paymethods.js";
 import { $, esc, fmtP, normAr, paintPaged, parseScaleBarcode, prodThumb, qtyLabel, toast, unitLabel } from "../util.js";
 import { ensureCarts, renderCart, setPayMethod, setSplitMode, updateChange } from "./cart.js";
 
+/* ===================== شكل شاشة الكاشير: الأول / التاني =====================
+   الشكل الأول هو الحالي وافتراضي. الشكل التاني شاشة مقسومة: لوحة منتجات
+   غامقة (بحث + أقسام + كروت سعرها كبير) ولوحة فاتورة فاتحة (سطور جدول +
+   إجمالي كبير + دفع). التبديل من زرار في الشريط العلوي وبيتحفظ على الجهاز،
+   ونفس المنطق والعناصر شغالة في الشكلين. */
+function posLayout2(){
+  try{ return localStorage.getItem("pos_layout") === "2"; }catch(e){ return false; }
+}
+function applyPosLayout(){
+  var two = posLayout2();
+  document.body.classList.toggle("pos2", two);
+  var b = $("layoutBtn");
+  if(b){
+    b.textContent = two ? "⇄ الشكل الأول" : "⇄ الشكل التاني";
+    b.setAttribute("title", two ? "رجوع لشكل الكاشير الأول" : "تحويل لشكل الكاشير التاني");
+    b.setAttribute("aria-pressed", two ? "true" : "false");
+  }
+  return two;
+}
+applyPosLayout();
+
 function renderCats(){
   var cats = ["الكل"];
   S.products.forEach(function(p){ if(p.category && cats.indexOf(p.category)<0) cats.push(p.category); });
@@ -21,8 +42,9 @@ var prodPage = { shown: PROD_PAGE }, _prodLastKey = null;
 function renderProducts(){
   // البحث والباركود بيضيّقوا القائمة المحلية كل ما يتكتب حرف — من غير أي اتصال بالسيرفر
   var q = ($("searchInput").value||"").trim() || ($("barcodeInput").value||"").trim();
-  // مفيش أصناف معروضة غير لما يبدأ يكتب أو يختار قسم — الشاشة بتبقى نضيفة غير كده
-  var browsing = !!q || (S.cat && S.cat !== "الكل");
+  // الشكل الأول: مفيش أصناف غير لما يكتب أو يختار قسم. الشكل التاني:
+  // شبكة المنتجات باينة على طول زي شاشات نقاط البيع المقسومة.
+  var browsing = posLayout2() || !!q || (S.cat && S.cat !== "الكل");
   if($("posIdle")) $("posIdle").classList.toggle("hidden", browsing);
   if($("prodGrid")) $("prodGrid").classList.toggle("hidden", !browsing);
   if($("catChips")) $("catChips").classList.toggle("hidden", !browsing);
@@ -41,6 +63,13 @@ function renderProducts(){
   paintPaged($("prodGrid"), list, function(p){
     var low = (p.stock_milli||0) <= (p.min_milli||0);
     var out = (p.stock_milli||0) <= 0;
+    if(posLayout2()){
+      /* كارت الشكل التاني: الاسم فوق، شريط سعر كبير، والمخزون تحته */
+      return '<button class="prod prod2'+(out?" out":"")+'" data-pid="'+esc(p.id)+'">'
+        +'<span class="pname">'+esc(p.name)+'</span>'
+        +'<span class="pprice2">'+fmtP(p.sell_price)+'</span>'
+        +'<span class="pstock2'+(low?" low":"")+'">'+qtyLabel(p.stock_milli||0, p.unit)+'</span></button>';
+    }
     var th = prodThumb(p.name);
     return '<button class="prod'+(out?" out":"")+'" data-pid="'+esc(p.id)+'">'
       +'<span class="pthumb" style="background:'+th.bg+'"><span class="pstock-badge'+(low?" low":"")+'">'+(out?"نفد":qtyLabel(p.stock_milli||0, p.unit))+'</span>'+esc(th.initial)+'</span>'
@@ -213,6 +242,35 @@ for(var si=0;si<splitIns.length;si++) splitIns[si].addEventListener("input", fun
 /* زرار الكاميرا وسطر الاختصارات بيتحقنوا من هنا عشان ما نعدّلش HTML
    في كل نسخة، ويفضلوا جنب خانة الباركود على طول. */
 (function(){
+  /* زرار تبديل شكل الكاشير في الشريط العلوي + رأس جدول الفاتورة وعدد
+     الأصناف في صندوق الإجمالي (بيظهروا في الشكل التاني بس بالـCSS) */
+  var actions = document.querySelector(".top-actions");
+  if(actions && !$("layoutBtn")){
+    var lb = document.createElement("button");
+    lb.type = "button"; lb.id = "layoutBtn"; lb.className = "chip";
+    lb.addEventListener("click", function(){
+      try{ localStorage.setItem("pos_layout", posLayout2() ? "1" : "2"); }catch(e){}
+      applyPosLayout();
+      renderCats(); renderProducts(); renderCart();
+    });
+    var theme = $("themeBtn");
+    if(theme && theme.parentNode === actions) actions.insertBefore(lb, theme);
+    else actions.appendChild(lb);
+    applyPosLayout();
+  }
+  var lines = $("cartLines");
+  if(lines && lines.parentNode && !$("cartHead")){
+    var head = document.createElement("div");
+    head.id = "cartHead"; head.className = "cart-head";
+    head.innerHTML = '<span class="ch-nm">الصنف</span><span class="ch-qty">الكمية</span><span class="ch-total">الإجمالي</span><span class="ch-act"></span>';
+    lines.parentNode.insertBefore(head, lines);
+  }
+  var grand = document.querySelector("#salePane .totals .grand");
+  if(grand && !$("pos2Count")){
+    var cnt = document.createElement("span");
+    cnt.id = "pos2Count"; cnt.className = "pos2-count";
+    grand.insertBefore(cnt, grand.lastElementChild);
+  }
   var wrap = $("barcodeWrap");
   if(wrap && !$("camScanBtn")){
     var b = document.createElement("button");
