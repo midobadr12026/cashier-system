@@ -1008,3 +1008,41 @@ tbody tr:hover{background:var(--teal-soft)}
   .sidebar nav{gap:4px}
   .sidebar .nav-btn{min-height:44px;padding:8px 12px}
 }
+
+/* ---- سكرول واحد للصفحة كلها (طلب المالك): لا سكرول داخلي في السايدبار ولا السلة ولا الشبكة ---- */
+html,body{overflow-x:clip;max-width:100%}
+.app{align-items:stretch;min-height:100vh;height:auto;overflow:visible}
+.main{overflow:visible;height:auto;max-height:none;min-height:0}
+.pos-layout,#view-pos .pos-layout{align-items:stretch}
+.pos-layout>*,#view-pos .pos-layout>*{min-height:0;overflow:visible;max-height:none}
+.prod-grid{overflow:visible;max-height:none;height:auto}
+.cat-chips{flex-wrap:wrap;overflow:visible}
+.cart-tabs{flex-wrap:wrap;overflow:visible}
+.top-actions{flex-wrap:wrap;overflow:visible}
+.table-wrap{overflow:visible;max-width:100%}
+.table-wrap table{min-width:0}
+.search-row{position:static}
+@media (min-width:761px){
+  .sidebar{position:static;top:auto;height:auto;max-height:none;overflow:visible;align-self:stretch}
+  .sidebar #mainNav{flex:0 0 auto;min-height:0;overflow:visible}
+  .sidebar #mainNav .nav-btn{flex:0 0 auto;min-height:54px;max-height:none;padding:8px 2px}
+  .sidebar .foot{margin-top:18px}
+  .cart-card{position:static;top:auto;max-height:none;overflow:visible}
+  .cart-lines{max-height:none;overflow:visible}
+}
+@media (max-width:760px){
+  .topbar{position:static}
+  .search-row{position:static}
+  #checkoutBtn{position:static}
+  .cart-card{position:static;max-height:none;overflow:visible}
+  .cart-lines{max-height:none;overflow:visible}
+  .cat-chips{flex-wrap:wrap;overflow:visible}
+  .top-actions{overflow:visible}
+  .table-wrap{overflow:visible}
+  .table-wrap table{min-width:0;font-size:12.5px}
+  .table-wrap th,.table-wrap td{padding:8px 6px;white-space:normal;overflow-wrap:anywhere}
+}
+@media (min-width:761px){
+  .app{flex-direction:row}
+  .sidebar nav{max-height:none;overflow:visible;flex-wrap:nowrap}
+}
