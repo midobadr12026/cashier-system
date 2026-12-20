@@ -43,7 +43,7 @@ function targetName(p){
 }
 
 function valueText(p){
-  if(p.kind === "percent") return ((p.value_bp||0)/100).toLocaleString("ar-EG",{maximumFractionDigits:2}) + "٪";
+  if(p.kind === "percent") return ((p.value_bp||0)/100).toLocaleString("ar-EG-u-nu-latn",{maximumFractionDigits:2}) + "٪";
   if(p.kind === "amount") return fmtP(p.value_amount||0);
   if(p.kind === "qty_break") return fmtN((p.min_qty_milli||0)/1000) + " بسعر " + fmtP(p.bundle_price||0);
   if(p.kind === "bxgy") return "اشتر " + fmtN((p.buy_milli||0)/1000) + " خد " + fmtN((p.free_milli||0)/1000) + " مجاناً";

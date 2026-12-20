@@ -17,13 +17,13 @@ function auditDetailsEgp(details){
     var western = num.replace(/[٠-٩]/g, function(d){ return "٠١٢٣٤٥٦٧٨٩".indexOf(d); }).replace(/[,٬]/g, "");
     var pi = parseInt(western, 10);
     if(!isFinite(pi)) return m;
-    return (pi/100).toLocaleString("ar-EG", { minimumFractionDigits:2, maximumFractionDigits:2 }) + " جنيه";
+    return (pi/100).toLocaleString("ar-EG-u-nu-latn", { minimumFractionDigits:2, maximumFractionDigits:2 }) + " جنيه";
   }).replace(/(-?[\d٠-٩][\d٠-٩,٬]*)\s*(->|←)\s*([\d٠-٩][\d٠-٩,٬]*(?:[٫.][\d٠-٩]+)?)\s*جنيه/g, function(m, a, arrow, b){
     /* «25000 -> 1350.00 جنيه»: الرقم الأول كمان كان قرش قبل التحويل */
     var western = a.replace(/[٠-٩]/g, function(d){ return "٠١٢٣٤٥٦٧٨٩".indexOf(d); }).replace(/[,٬]/g, "");
     var pi = parseInt(western, 10);
     if(!isFinite(pi)) return m;
-    return (pi/100).toLocaleString("ar-EG", { minimumFractionDigits:2, maximumFractionDigits:2 }) + " " + arrow + " " + b + " جنيه";
+    return (pi/100).toLocaleString("ar-EG-u-nu-latn", { minimumFractionDigits:2, maximumFractionDigits:2 }) + " " + arrow + " " + b + " جنيه";
   });
 }
 

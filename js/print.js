@@ -342,7 +342,7 @@ function labelHTML(p, opts){
     + '<div style="font-size:9px;font-weight:bold;margin:1px 0">' + esc(p.name || "") + '</div>'
     + '<div style="line-height:0">' + svg + '</div>'
     + '<div style="font-size:8px;letter-spacing:1px">' + esc(code) + '</div>'
-    + '<div style="font-size:11px;font-weight:bold">' + price.toLocaleString("ar-EG", { minimumFractionDigits:2, maximumFractionDigits:2 }) + ' ج</div>'
+    + '<div style="font-size:11px;font-weight:bold">' + price.toLocaleString("ar-EG-u-nu-latn", { minimumFractionDigits:2, maximumFractionDigits:2 }) + ' ج</div>'
     + '</div>';
 }
 
@@ -458,7 +458,7 @@ function testReceiptHTML(){
     + '<div class="sep"></div>'
     + '<div class="r"><span>ورق</span><span>' + paperMm() + ' مم</span></div>'
     + '<div class="r"><span>الطريقة</span><span>' + (printCfgNow().mode === "browser" ? "المتصفح" : (printCfgNow().mode === "usb" ? "USB" : "بلوتوث")) + '</span></div>'
-    + '<div class="r"><span>التاريخ</span><span>' + new Date().toLocaleString("ar-EG") + '</span></div>'
+    + '<div class="r"><span>التاريخ</span><span>' + new Date().toLocaleString("ar-EG-u-nu-latn") + '</span></div>'
     + '<div class="sep"></div>'
     + '<div class="r"><span>صنف تجريبي</span><span>٢ × ١٥٫٠٠ = ٣٠٫٠٠</span></div>'
     + '<div class="tot r"><span>الإجمالي</span><span>٣٠٫٠٠ ج</span></div>'

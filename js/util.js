@@ -19,27 +19,27 @@ var enc = new TextEncoder();
 
 
 
-function fmtP(pi){ return ((pi||0)/100).toLocaleString("ar-EG",{minimumFractionDigits:2,maximumFractionDigits:2}) + " ج"; }
+function fmtP(pi){ return ((pi||0)/100).toLocaleString("ar-EG-u-nu-latn",{minimumFractionDigits:2,maximumFractionDigits:2}) + " ج"; }
 
-function fmtPnum(pi){ return ((pi||0)/100).toLocaleString("ar-EG",{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function fmtPnum(pi){ return ((pi||0)/100).toLocaleString("ar-EG-u-nu-latn",{minimumFractionDigits:2,maximumFractionDigits:2}); }
 
-function fmtN(n){ return Number(n||0).toLocaleString("ar-EG"); }
+function fmtN(n){ return Number(n||0).toLocaleString("ar-EG-u-nu-latn"); }
 
 function parseMoney(v){ var s=String(v==null?"":v).replace(/[^\d.\-]/g,""); if(!s) return 0; var f=parseFloat(s); if(!isFinite(f)) return 0; return Math.round(f*100); }
 
 function parseQty(v){ var s=String(v==null?"":v).replace(/[^\d.\-]/g,""); if(!s) return 0; var f=parseFloat(s); if(!isFinite(f)) return 0; return Math.round(f*1000); }
 
 function qtyLabel(milli, unit){
-  if(unit==="kg") return (milli/1000).toLocaleString("ar-EG",{minimumFractionDigits:0,maximumFractionDigits:3})+" كجم";
-  if(unit==="carton") return (milli/1000).toLocaleString("ar-EG")+" كرتونة";
-  return (milli/1000).toLocaleString("ar-EG")+" قطعة";
+  if(unit==="kg") return (milli/1000).toLocaleString("ar-EG-u-nu-latn",{minimumFractionDigits:0,maximumFractionDigits:3})+" كجم";
+  if(unit==="carton") return (milli/1000).toLocaleString("ar-EG-u-nu-latn")+" كرتونة";
+  return (milli/1000).toLocaleString("ar-EG-u-nu-latn")+" قطعة";
 }
 
 function unitLabel(unit){ return unit==="kg" ? "كيلو" : unit==="carton" ? "كرتونة" : "قطعة"; }
 
-function timeStr(d){ return new Date(d).toLocaleTimeString("ar-EG",{hour:"numeric",minute:"2-digit"}); }
+function timeStr(d){ return new Date(d).toLocaleTimeString("ar-EG-u-nu-latn",{hour:"numeric",minute:"2-digit"}); }
 
-function dateStr(d){ return new Date(d).toLocaleDateString("ar-EG",{year:"numeric",month:"long",day:"numeric"}); }
+function dateStr(d){ return new Date(d).toLocaleDateString("ar-EG-u-nu-latn",{year:"numeric",month:"long",day:"numeric"}); }
 
 function dateTimeStr(d){ return dateStr(d)+" — "+timeStr(d); }
 

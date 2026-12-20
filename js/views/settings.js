@@ -390,8 +390,8 @@ function renderScalePanel(){
     var sample = c.scale_prefix + item + val + "0";
     var p = parseScaleBarcode(sample, Object.assign({}, c, { scale_enabled:true }));
     el.innerHTML = 'مثال: ملصق <b dir="ltr" style="font-family:monospace">'+esc(sample)+'</b> هيتقرا صنف كوده <b dir="ltr" style="font-family:monospace">'+esc(item)+'</b> '
-      + (p && p.kind==="price" ? 'بسعر إجمالي '+(p.amount/100).toLocaleString("ar-EG",{minimumFractionDigits:2})+' ج، والكمية بتتحسب من سعر بيع الكيلو.'
-                                : 'بوزن '+(p ? p.qty.toLocaleString("ar-EG",{maximumFractionDigits:3}) : "—")+' كجم.')
+      + (p && p.kind==="price" ? 'بسعر إجمالي '+(p.amount/100).toLocaleString("ar-EG-u-nu-latn",{minimumFractionDigits:2})+' ج، والكمية بتتحسب من سعر بيع الكيلو.'
+                                : 'بوزن '+(p ? p.qty.toLocaleString("ar-EG-u-nu-latn",{maximumFractionDigits:3}) : "—")+' كجم.')
       + ' القيمة ' + vd + ' أرقام، وآخر رقم رقم تحقق.';
   }
   ["scEnabled","scPrefix","scFormat","scItemDigits"].forEach(function(id){

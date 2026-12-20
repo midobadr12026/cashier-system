@@ -4,7 +4,7 @@ function vatBp(){ return Math.round(Number(S.store && S.store.vat_bp!=null ? S.s
 
 function vatMode(){ return (S.store && S.store.vat_mode) || "included"; }
 
-function vatPctLabel(){ return (vatBp()/100).toLocaleString("ar-EG",{maximumFractionDigits:2})+"٪"; }
+function vatPctLabel(){ return (vatBp()/100).toLocaleString("ar-EG-u-nu-latn",{maximumFractionDigits:2})+"٪"; }
 
 
 /* ------------------------- حسابات الفلوس ------------------------- */

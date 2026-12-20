@@ -860,7 +860,7 @@ var KIND_LABEL = { sale:"فاتورة بيع", return:"مرتجع", exchange:"ا
 
 function syncRowHtml(row){
   var when = "";
-  try{ when = new Date(row.created_at).toLocaleString("ar-EG",{hour:"numeric",minute:"2-digit",day:"numeric",month:"numeric"}); }catch(e){ console.warn("[api:syncRowHtml:date-format]", e); }
+  try{ when = new Date(row.created_at).toLocaleString("ar-EG-u-nu-latn",{hour:"numeric",minute:"2-digit",day:"numeric",month:"numeric"}); }catch(e){ console.warn("[api:syncRowHtml:date-format]", e); }
   var amt = (row.payload && row.payload.total) ? (row.payload.total/100).toFixed(2)+" ج" : "";
   return '<div class="card" style="padding:10px;margin-bottom:8px">'
     + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">'
