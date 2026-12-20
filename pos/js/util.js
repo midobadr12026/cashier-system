@@ -181,7 +181,7 @@ function focusBarcode(){
         if(document.querySelector('.modal-bg:not(.hidden)')) return;
         var app = document.getElementById("app");
         if(!app || app.classList.contains("hidden")) return;
-        var e = document.getElementById("barcodeInput");
+        var e = document.getElementById("searchInput");
         if(e && document.activeElement !== e) e.focus();
       }catch(err){}
     }, 60);

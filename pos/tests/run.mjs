@@ -723,7 +723,7 @@ async function runSuite(root) {
       assert.ok(t.includes('type="search"') && t.includes('autocomplete="off"')
         && t.includes('name="q-'), id + " is a non-credential search box");
     }
-    assert.ok(tagOf("barcodeInput").includes('autocomplete="off"'), "barcode autocomplete off");
+    assert.ok(tagOf("searchInput").includes('autocomplete="off"'), "unified search autocomplete off");
     for (const id of ["mgrPin","userPin","uPin","pinNew","suMgrPin","suCashPin"])
       assert.ok(tagOf(id).includes('autocomplete="one-time-code"'), id + " one-time-code");
     for (const id of ["suPass","suPass2","recPass","recPass2"])
@@ -823,6 +823,20 @@ async function runSuite(root) {
     }
     const sh = fs.readFileSync(js("views", "shift.js"), "utf8");
     assert.ok(sh.includes("shiftCashMoves") && sh.includes("denom_counts"), "shift expected includes cash moves + denoms");
+  });
+
+  await test(L + "unified search box: barcode or partial name, one box all designs", () => {
+    const cs = fs.readFileSync(js("views", "cashier.js"), "utf8");
+    assert.ok(!cs.includes("barcodeInput"), "no separate barcode box logic");
+    assert.ok(cs.includes('$("searchInput").addEventListener("keydown"'), "Enter on unified box");
+    assert.ok(cs.includes("parseScaleBarcode(code, S.cfg)"), "scale label through unified box");
+    assert.ok(cs.includes("hits.length === 1"), "single name hit adds on Enter");
+    const idxPath = path.join(root.dir, "index.html");
+    if (fs.existsSync(idxPath)) {
+      const idx = fs.readFileSync(idxPath, "utf8");
+      assert.ok(idx.includes('id="searchInput"') && !idx.includes('id="barcodeInput"'), "one search box in HTML");
+      assert.ok(idx.includes("بحث بالاسم أو الباركود"), "unified label");
+    }
   });
 
 }

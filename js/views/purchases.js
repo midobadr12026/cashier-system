@@ -1,7 +1,7 @@
 import { flushOutbox, isCloud, loadProducts, sbRpc } from "../api.js";
 import { requireManager } from "../auth.js";
 import { S, can } from "../config.js";
-import { $, ensureSections, esc, fmtP, fmtPnum, pageState, paintPaged, parseMoney, parseQty, qtyLabel, toast, uid, dateStr, timeStr, dateTimeStr } from "../util.js";
+import { $, ensureSections, normAr, esc, fmtP, fmtPnum, pageState, paintPaged, parseMoney, parseQty, qtyLabel, toast, uid, dateStr, timeStr, dateTimeStr } from "../util.js";
 import { prodById } from "./cashier.js";
 
 
@@ -231,7 +231,7 @@ function renderPoPick(){
   var q = ($("poSearch").value||"").trim();
   if(!q){ $("poPick").innerHTML=""; return; }
   var hits = S.products.filter(function(p){
-    return p.name.indexOf(q)>=0 || String(p.barcode||"").indexOf(q)>=0;
+    var nq = normAr(q); return normAr(p.name).indexOf(nq)>=0 || normAr(p.barcode).indexOf(nq)>=0 || normAr(p.item_code||"").indexOf(nq)>=0;
   }).slice(0,8);
   $("poPick").innerHTML = hits.map(function(p){
     return '<button type="button" class="btn-ghost btn-sm" data-popick="'+esc(p.id)+'" style="margin:0 6px 6px 0">'
@@ -426,7 +426,7 @@ function renderDirLines(){
 $("dirSearch").addEventListener("input", function(){
   var q = (this.value||"").trim();
   if(!q){ $("dirPick").innerHTML=""; return; }
-  var hits = S.products.filter(function(p){ return p.name.indexOf(q)>=0 || String(p.barcode||"").indexOf(q)>=0; }).slice(0,8);
+  var hits = S.products.filter(function(p){ var nq = normAr(q); return normAr(p.name).indexOf(nq)>=0 || normAr(p.barcode).indexOf(nq)>=0 || normAr(p.item_code||"").indexOf(nq)>=0; }).slice(0,8);
   $("dirPick").innerHTML = hits.map(function(p){
     return '<button type="button" class="btn-ghost btn-sm" data-dirpick="'+esc(p.id)+'" style="margin:0 6px 6px 0">'+esc(p.name)+'</button>';
   }).join("") || '<div class="mini">مفيش أصناف مطابقة.</div>';

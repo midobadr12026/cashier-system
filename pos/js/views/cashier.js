@@ -51,7 +51,7 @@ var PROD_PAGE = 60;
 var prodPage = { shown: PROD_PAGE }, _prodLastKey = null;
 function renderProducts(){
   // البحث والباركود بيضيّقوا القائمة المحلية كل ما يتكتب حرف — من غير أي اتصال بالسيرفر
-  var q = ($("searchInput").value||"").trim() || ($("barcodeInput").value||"").trim();
+  var q = ($("searchInput").value||"").trim(); /* خانة موحدة: باركود أو جزء من الاسم */
   // الشكل الأول: مفيش أصناف غير لما يكتب أو يختار قسم. الشكل التاني:
   // شبكة المنتجات باينة على طول زي شاشات نقاط البيع المقسومة.
   var browsing = posLayout2() || !!q || (S.cat && S.cat !== "الكل");
@@ -97,13 +97,12 @@ function renderProducts(){
 }
 
 $("searchInput").addEventListener("input", renderProducts);
-$("barcodeInput").addEventListener("input", renderProducts);
 
 
 
 /* باركود عادي: القارئ بيكتب الكود وينتهي بـ Enter */
 
-$("barcodeInput").addEventListener("keydown", function(e){
+$("searchInput").addEventListener("keydown", function(e){
   if(e.key!=="Enter") return;
   e.preventDefault();
   var code = this.value.trim();
@@ -127,7 +126,13 @@ $("barcodeInput").addEventListener("keydown", function(e){
       return;
     }
   }
-  showUnknownBarcode(code);
+  var nq = normAr(code);
+  var hits = S.products.filter(function(x){
+    return normAr(x.name).indexOf(nq)>=0 || normAr(x.barcode).indexOf(nq)>=0 || normAr(x.item_code||"").indexOf(nq)>=0;
+  });
+  if(hits.length === 1){ if(addToCart(hits[0].id, null)) toast("اتضاف: "+hits[0].name); return; }
+  if(/^\d{4,}$/.test(code)){ showUnknownBarcode(code); return; }
+  this.value = code; this.focus(); renderProducts();
 });
 
 /* صنف ملصق الميزان: كود الصنف اللي في الملصق ممكن يكون متسجل في المحل
@@ -280,7 +285,7 @@ for(var si=0;si<splitIns.length;si++) splitIns[si].addEventListener("input", fun
     cnt.id = "pos2Count"; cnt.className = "pos2-count";
     grand.insertBefore(cnt, grand.lastElementChild);
   }
-  var wrap = $("barcodeWrap");
+  var wrap = $("searchWrap");
   if(wrap && !$("camScanBtn")){
     var b = document.createElement("button");
     b.type = "button"; b.id = "camScanBtn"; b.className = "btn-ghost btn-sm";
@@ -294,7 +299,7 @@ for(var si=0;si<splitIns.length;si++) splitIns[si].addEventListener("input", fun
     var h = document.createElement("div");
     h.id = "shortcutHint"; h.className = "mini";
     h.style.cssText = "margin-top:8px;color:var(--ink2)";
-    h.textContent = "اختصارات: F2 أو / بحث · F4 باركود · F9 أو Ctrl+Enter إتمام البيع · +/− كمية آخر صنف · Esc مسح البحث";
+    h.textContent = "اختصارات: F2 أو F4 أو / بحث بالاسم أو الباركود · F9 أو Ctrl+Enter إتمام البيع · +/− كمية آخر صنف · Esc مسح البحث";
     row.parentNode.insertBefore(h, row.nextSibling);
   }
 })();
@@ -342,7 +347,7 @@ async function openCamScan(){
       if(codes && codes.length && codes[0].rawValue){
         var code = String(codes[0].rawValue).trim();
         closeCamScan();
-        var inp = $("barcodeInput");
+        var inp = $("searchInput");
         inp.value = code; inp.focus();
         inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       }
@@ -379,14 +384,14 @@ document.addEventListener("keydown", function(e){
     e.preventDefault(); var si = $("searchInput"); si.focus(); si.select(); return;
   }
   if(e.key === "F4"){
-    e.preventDefault(); var bi = $("barcodeInput"); bi.focus(); bi.select(); return;
+    e.preventDefault(); var bi = $("searchInput"); bi.focus(); bi.select(); return;
   }
   if(e.key === "Escape"){
     if($("camScanOverlay")){ closeCamScan(); return; }
     if(modalOpen) return; /* النوافذ بتتقفل بطريقتها المعتادة */
-    if($("searchInput").value || $("barcodeInput").value){
-      $("searchInput").value = ""; $("barcodeInput").value = "";
-      renderProducts(); $("barcodeInput").focus();
+    if($("searchInput").value){
+      $("searchInput").value = "";
+      renderProducts(); $("searchInput").focus();
     }
     return;
   }

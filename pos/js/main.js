@@ -51,7 +51,7 @@ import { showSetup, showStoreLogin } from "./views/setup.js";
       el.setAttribute("autocapitalize", "off");
       el.setAttribute("spellcheck", "false");
     }
-    if(isSearch || el.id === "barcodeInput"){
+    if(isSearch || el.id === "searchInput"){
       el.setAttribute("data-lpignore", "true");
       el.setAttribute("data-1p-ignore", "");
       el.setAttribute("data-form-type", "other");
