@@ -9,7 +9,7 @@ import { $, esc, fmtN, genModal, isoDay, makeHash, parseScaleBarcode, toast, uid
 import { renderCart } from "./cart.js";
 import * as PM from "../paymethods.js";
 import * as SPM from "../supplierpaymethods.js";
-import { renderPayButtons } from "./cashier.js";
+import { posDesign, renderPayButtons, setPosDesign } from "./cashier.js";
 import { renderShiftChip } from "./shift.js";
 
 
@@ -27,6 +27,7 @@ function gateEdit(note, cb, onCancel){
 }
 
 var SETTINGS_SECTIONS = [
+  { id:"design",   label:"التصميم" },
   { id:"store",    label:"المحل والفاتورة" },
   { id:"pay",      label:"طرق الدفع" },
   { id:"machines", label:"الماكينات والميزان" },
@@ -83,6 +84,26 @@ function ensureSettingsLayout(){
   nav.querySelectorAll(".settings-nav-btn").forEach(function(b){
     b.addEventListener("click", function(){ showSettingsSection(b.getAttribute("data-setsec")); });
   });
+  var dcard = document.createElement("div");
+  dcard.className = "card"; dcard.id = "designPickerCard";
+  dcard.innerHTML = '<h3 style="margin-top:0">تصميم الشاشة</h3>'
+    + '<p class="hint-line">التصميم الجديد هو الافتراضي. التصميمان الحاليان محفوظان وتقدر ترجع لأي واحد فيهم في أي وقت — التبديل بيتحفظ على الجهاز ده بس ومش بيأثر على البيانات.</p>'
+    + '<div class="design-picker" role="radiogroup" aria-label="اختيار التصميم">'
+    + [["new","التصميم الجديد","كحلي غامق وأخضر مزرق — الافتراضي"],["1","التصميم الأول","الشكل الأصلي"],["2","التصميم التاني","لوحة منتجات غامقة وفاتورة فاتحة"]].map(function(o){
+        return '<button type="button" class="design-opt" data-design="'+o[0]+'" role="radio"><b>'+o[1]+'</b><small>'+o[2]+'</small></button>';
+      }).join("")
+    + '</div>';
+  settingsHost("design").appendChild(dcard);
+  function paintDesignPicker(){
+    dcard.querySelectorAll(".design-opt").forEach(function(b){
+      var on = b.getAttribute("data-design") === posDesign();
+      b.classList.toggle("active", on); b.setAttribute("aria-checked", on ? "true" : "false");
+    });
+  }
+  dcard.querySelectorAll(".design-opt").forEach(function(b){
+    b.addEventListener("click", function(){ setPosDesign(b.getAttribute("data-design")); paintDesignPicker(); toast("اتبدل التصميم"); });
+  });
+  paintDesignPicker();
   var saved = null;
   try{ saved = localStorage.getItem("pos_settings_section"); }catch(e){}
   showSettingsSection(_settingsSection || saved || "store");

@@ -1251,3 +1251,52 @@ body.pos2 #checkoutBtn{height:72px;font-size:21px;background:linear-gradient(135
   body.pos2 .cart-line .qty-ctrl{margin-inline-start:auto}
   body.pos2 .totals .grand span:last-child{font-size:30px}
 }
+
+/* ============================================================
+   التصميم الجديد (body.design-new) — هوية شاشات الـ26:
+   سايدبار كحلي غامق يمين، أخضر مزرق أساسي، كروت فاتحة،
+   إجمالي كبير كحلي. الافتراضي، والتصميمان الحاليان محفوظان.
+   ============================================================ */
+body.design-new{--green:#0a7a5c;--green-dark:#0b1f3a;--bg:#f4f7fb;--surface:#fff;--surface2:#eef3f8;--ink:#12233a;--ink2:#5a6b80;--line:#dbe4ee;--shadow:0 8px 24px rgba(11,31,58,.08);background:var(--bg)}
+body.design-new .sidebar{background:#0b1f3a;color:#dbe7f5;width:240px}
+body.design-new .sidebar .foot{background:#0b1f3a}
+body.design-new .nav-btn{color:#c7d6e8;border-radius:12px}
+body.design-new .nav-btn:hover{background:rgba(255,255,255,.08)}
+body.design-new .nav-btn.active{background:#0a7a5c;color:#fff}
+body.design-new .sidebar .brand .mark{background:#0a7a5c}
+body.design-new .card{border-radius:16px;border-color:var(--line)}
+body.design-new .topbar h2{font-size:26px;color:#0b1f3a}
+body.design-new .btn-green{background:#0a7a5c}
+body.design-new table th{background:#eef3f8;color:#41546c}
+body.design-new .kpi:first-child{background:#0b1f3a;color:#fff}
+body.design-new .kpi:first-child .num{color:#2ee6b8}
+body.design-new .kpi:first-child .lbl{color:#c7d6e8}
+/* كاشير التصميم الجديد: فاتورة جدول يمين، أصناف سريعة شمال فاتحة */
+body.design-new #view-pos .pos-layout{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
+body.design-new #view-pos .pos-layout>div:first-child>.card{background:#fff;border:1.5px solid var(--line);box-shadow:var(--shadow)}
+body.design-new .search-row label{color:var(--ink2)}
+body.design-new .search-row input{background:#fff;border:2px solid #0a7a5c;color:var(--ink)}
+body.design-new #shortcutHint{color:var(--ink2)!important}
+body.design-new #camScanBtn{background:var(--surface2);color:var(--ink);border:1.5px solid var(--line)}
+body.design-new .cat-chip{background:var(--surface2);border:1.5px solid var(--line);color:var(--ink)}
+body.design-new .cat-chip.active{background:#0a7a5c;color:#fff}
+body.design-new .cat-chip .cat-count{color:inherit;opacity:.75}
+body.design-new .prod2{border:1.5px solid var(--line);background:#f8fafc}
+body.design-new .prod2:hover{border-color:#0a7a5c}
+body.design-new .prod2 .pname{color:#12233a}
+body.design-new .prod2 .pprice2{background:none;color:#0a7a5c;font-size:20px;padding:0}
+body.design-new .prod2.out .pprice2{background:none;color:#8fa0b3}
+body.design-new .totals .grand{background:#0b1f3a}
+body.design-new .pos2-count{color:#9fb6cf}
+body.design-new #checkoutBtn{background:#0a7a5c;box-shadow:0 14px 28px rgba(10,122,92,.32)}
+body.design-new .auth-wrap{background:linear-gradient(90deg,#fff 50%,#0b1f3a 50%)}
+@media (max-width:900px){body.design-new .auth-wrap{background:var(--bg)}}
+/* قائمة اختيار التصميم في الإعدادات */
+.design-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.design-opt{display:flex;flex-direction:column;gap:4px;align-items:flex-start;text-align:right;background:var(--surface2);border:2px solid var(--line);border-radius:14px;padding:16px;color:var(--ink)}
+.design-opt small{color:var(--ink2);font-weight:600}
+.design-opt.active{border-color:#0a7a5c;background:#e6f4ef}
+@media (max-width:900px){
+  body.design-new #view-pos .pos-layout{grid-template-columns:minmax(0,1fr)}
+  body.design-new .sidebar{width:auto}
+}

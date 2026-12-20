@@ -782,11 +782,13 @@ async function runSuite(root) {
   });
 
   /* ----- second cashier layout (switchable, remembered per device) ----- */
-  await test(L + "cashier layout 2 toggle + split screen, layout 1 stays default", () => {
+  await test(L + "new design default + layouts 1/2 kept switchable in settings", () => {
     const cs = fs.readFileSync(js("views", "cashier.js"), "utf8");
-    assert.ok(cs.includes('localStorage.getItem("pos_layout") === "2"'), "layout remembered per device");
+    assert.ok(cs.includes('localStorage.getItem("pos_design")') && cs.includes('return "new"'), "new design is default");
     assert.ok(cs.includes('localStorage.setItem("pos_layout"'), "toggle persists choice");
-    assert.ok(cs.includes('"layoutBtn"') && cs.includes("الشكل التاني") && cs.includes("الشكل الأول"), "topbar toggle button");
+    assert.ok(cs.includes('"layoutBtn"') && cs.includes("التصميم الجديد") && cs.includes("التصميم الأول"), "topbar toggle button");
+    const st = fs.readFileSync(js("views", "settings.js"), "utf8");
+    assert.ok(st.includes("designPickerCard") && st.includes("setPosDesign"), "settings design picker keeps old designs");
     assert.ok(cs.includes('classList.toggle("pos2"'), "body.pos2 switch");
     assert.ok(cs.includes("prod2") && cs.includes("pprice2") && cs.includes("pstock2"), "layout2 product card markup");
     assert.ok(cs.includes("posLayout2() || !!q"), "layout2 grid always visible");

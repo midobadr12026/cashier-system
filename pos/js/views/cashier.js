@@ -8,19 +8,29 @@ import { ensureCarts, renderCart, setPayMethod, setSplitMode, updateChange } fro
    غامقة (بحث + أقسام + كروت سعرها كبير) ولوحة فاتورة فاتحة (سطور جدول +
    إجمالي كبير + دفع). التبديل من زرار في الشريط العلوي وبيتحفظ على الجهاز،
    ونفس المنطق والعناصر شغالة في الشكلين. */
-function posLayout2(){
-  try{ return localStorage.getItem("pos_layout") === "2"; }catch(e){ return false; }
+/* التصميم الجديد (26 شاشة) هو الافتراضي، والتصميمان الحاليان محفوظان
+   للتبديل من الإعدادات أو زرار الشريط العلوي — من غير حذف أي شكل. */
+function posDesign(){
+  try{ var d = localStorage.getItem("pos_design"); if(d==="new"||d==="1"||d==="2") return d; }catch(e){}
+  return "new";
 }
+function posLayout2(){ return posDesign() !== "1"; }
 function applyPosLayout(){
-  var two = posLayout2();
-  document.body.classList.toggle("pos2", two);
+  var d = posDesign();
+  document.body.classList.toggle("pos2", d !== "1");
+  document.body.classList.toggle("design-new", d === "new");
+  document.body.setAttribute("data-design", d);
   var b = $("layoutBtn");
   if(b){
-    b.textContent = two ? "⇄ الشكل الأول" : "⇄ الشكل التاني";
-    b.setAttribute("title", two ? "رجوع لشكل الكاشير الأول" : "تحويل لشكل الكاشير التاني");
-    b.setAttribute("aria-pressed", two ? "true" : "false");
+    b.textContent = d==="new" ? "⇄ التصميم الأول" : d==="1" ? "⇄ التصميم التاني" : "⇄ التصميم الجديد";
+    b.setAttribute("title", "تبديل تصميم الشاشة");
+    b.setAttribute("aria-pressed", d!=="1" ? "true" : "false");
   }
-  return two;
+  return d !== "1";
+}
+function setPosDesign(d){
+  try{ localStorage.setItem("pos_design", d); localStorage.setItem("pos_layout", d==="1"?"1":"2"); }catch(e){}
+  applyPosLayout(); renderCats(); renderProducts(); renderCart();
 }
 applyPosLayout();
 
@@ -249,9 +259,8 @@ for(var si=0;si<splitIns.length;si++) splitIns[si].addEventListener("input", fun
     var lb = document.createElement("button");
     lb.type = "button"; lb.id = "layoutBtn"; lb.className = "chip";
     lb.addEventListener("click", function(){
-      try{ localStorage.setItem("pos_layout", posLayout2() ? "1" : "2"); }catch(e){}
-      applyPosLayout();
-      renderCats(); renderProducts(); renderCart();
+      var cur = posDesign();
+      setPosDesign(cur==="new" ? "1" : cur==="1" ? "2" : "new");
     });
     var theme = $("themeBtn");
     if(theme && theme.parentNode === actions) actions.insertBefore(lb, theme);
@@ -392,4 +401,4 @@ document.addEventListener("keydown", function(e){
   if(e.key === "-" || e.key === "_"){ e.preventDefault(); adjustLastQty(-1); return; }
 });
 
-export { renderCats, renderProducts, prodById, addToCart, payBtns, renderPayButtons };
+export { renderCats, renderProducts, prodById, addToCart, payBtns, renderPayButtons, posDesign, setPosDesign };
