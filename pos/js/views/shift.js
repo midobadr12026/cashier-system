@@ -5,6 +5,7 @@ import { dbAll, idbTx } from "../db.js";
 import { PAY_METHODS, salePayments } from "../money.js";
 import { openPrintPreview } from "../receipt.js";
 import { switchView } from "../router.js";
+import { DENOMS, denomTotal, shiftCashMoves } from "./extras.js";
 import { $, dateStr, dateTimeStr, esc, fmtN, fmtP, fmtPnum, isoDay, parseMoney, timeStr, toast, uid } from "../util.js";
 
 
@@ -41,6 +42,12 @@ async function shiftCollections(){
   var out = { cash:0, card:0, wallet:0, total:0, count:rows.length };
   rows.forEach(function(r){ var m = r.method||"cash"; var amt = Math.abs(r.amount||0); out[m] = (out[m]||0) + amt; out.total += amt; });
   return out;
+}
+
+/* النقدية المتوقعة = عُهدة + كاش مبيعات + تحصيلات نقدية + صافي حركات الصندوق */
+async function expectedCash(t, col){
+  var cm = await shiftCashMoves();
+  return { expected:(S.shift?S.shift.opening_float||0:0) + cashLikeNet(t) + col.cash + cm.net, cashMoves:cm };
 }
 
 /* الوردية بتتحسب لكل طريقة دفع على حدة: نقدي / شبكة / فيزا / محفظة.
@@ -202,6 +209,7 @@ async function shiftReportHTML(kind, extra){
   var list = await shiftSales();
   var t = shiftTotals(list);
   var col = await shiftCollections();
+  var cm = await shiftCashMoves();
   var store = S.store, sh = S.shift || {};
   var _allSales = await dbAll("sales"); var _byId = {}; _allSales.forEach(function(x){ _byId[x.id] = x; });
   var _cross = list.filter(function(s){ if(s.type!=="return") return false; var o = s.ref_invoice_id ? _byId[s.ref_invoice_id] : null; return !o || o.shift_id !== sh.id; });
@@ -232,6 +240,9 @@ async function shiftReportHTML(kind, extra){
     +'<div class="tot r"><span>صافي الوردية</span><span>'+fmtP(t.net)+'</span></div>'
     +'<div class="sep"></div>'
     +'<div class="r"><span>تحصيلات نقدية من العملاء</span><span>'+fmtP(col.cash)+'</span></div>'
+    +'<div class="r"><span>مصروفات صندوق</span><span>-'+fmtP(cm.expense)+'</span></div>'
+    +'<div class="r"><span>سحوبات من الدرج</span><span>-'+fmtP(cm.withdraw)+'</span></div>'
+    +'<div class="r"><span>تغذية صندوق</span><span>+'+fmtP(cm.deposit)+'</span></div>'
     +'<div class="r"><span>تحصيلات '+esc(PM.label("card"))+' من العملاء</span><span>'+fmtP(col.card)+'</span></div>'
     +'<div class="r"><span>تحصيلات '+esc(PM.label("wallet"))+' من العملاء</span><span>'+fmtP(col.wallet)+'</span></div>';
   if(kind==="Z"){
@@ -239,14 +250,46 @@ async function shiftReportHTML(kind, extra){
       +'<div class="r"><span>النقدية المتوقعة</span><span>'+fmtP(extra.expected)+'</span></div>'
       +'<div class="r"><span>النقدية المعدودة</span><span>'+fmtP(extra.counted)+'</span></div>'
       +'<div class="tot r"><span>'+(extra.diff>=0?"زيادة":"عجز")+'</span><span>'+(extra.diff>=0?"+":"")+fmtP(extra.diff)+'</span></div>'
+      + (extra.denoms ? '<div class="sep"></div><div class="c small" style="font-weight:800">جرد فئات النقد</div>' + DENOMS.filter(function(d){ return extra.denoms[d]; }).map(function(d){ return '<div class="r"><span>'+fmtN(d)+' ج × '+fmtN(extra.denoms[d])+'</span><span>'+fmtP(d*100*extra.denoms[d])+'</span></div>'; }).join("") : '')
       + (crossLine || '')
       +'<div class="c small">تم تقفيل الوردية — التقرير نهائي</div>';
   } else {
-    body += '<div class="r"><span>النقدية المتوقعة حتى الآن</span><span>'+fmtP((sh.opening_float||0)+cashLikeNet(t)+col.cash)+'</span></div>'
+    body += '<div class="r"><span>النقدية المتوقعة حتى الآن</span><span>'+fmtP((sh.opening_float||0)+cashLikeNet(t)+col.cash+cm.net)+'</span></div>'
       +'<div class="c small">الوردية لسه مفتوحة</div>';
   }
   body += '<div class="sep"></div><div class="c small">'+esc(store.name)+' — '+dateStr(new Date())+'</div></div>';
   return body;
+}
+
+function buildDenomInputs(){
+  var host = $("zDenoms");
+  if(!host) return;
+  host.innerHTML = '<div style="font-weight:800;margin-bottom:8px">جرد فئات النقد في الدرج (جنيه)</div>'
+    + '<div class="denom-grid">' + DENOMS.map(function(d){
+        return '<label class="denom-cell"><span>'+fmtN(d)+' ج</span>'
+          + '<input type="number" min="0" step="1" inputmode="numeric" data-denom="'+d+'" placeholder="العدد" autocomplete="off" />'
+          + '<b data-denom-sum="'+d+'">٠ ج</b></label>';
+      }).join("") + '</div>'
+    + '<div class="stat-line"><span>إجمالي المعدود بالفئات</span><b id="denomTotalLbl">٠٫٠٠ ج</b></div>';
+  host.querySelectorAll("[data-denom]").forEach(function(inp){
+    inp.addEventListener("input", function(){
+      var counts = readDenoms();
+      DENOMS.forEach(function(d){
+        var s = host.querySelector('[data-denom-sum="'+d+'"]');
+        if(s) s.textContent = fmtP(d*100*(counts[d]||0));
+      });
+      var total = denomTotal(counts);
+      $("denomTotalLbl").textContent = fmtP(total);
+      if(total > 0){ $("zCounted").value = total/100; $("zCounted").dispatchEvent(new Event("input")); }
+    });
+  });
+}
+function readDenoms(){
+  var counts = {};
+  document.querySelectorAll("[data-denom]").forEach(function(inp){
+    counts[inp.getAttribute("data-denom")] = Math.max(0, Math.floor(Number(inp.value)||0));
+  });
+  return counts;
 }
 
 $("printXBtn").addEventListener("click", async function(){
@@ -261,7 +304,8 @@ $("printZBtn").addEventListener("click", async function(){
   var list = await shiftSales();
   var t = shiftTotals(list);
   var col = await shiftCollections();
-  var expected = (S.shift.opening_float||0) + cashLikeNet(t) + col.cash;
+  var ec = await expectedCash(t, col);
+  var expected = ec.expected;
   $("zSummary").innerHTML = '<div class="stat-line"><span>صافي مبيعات الوردية</span><b>'+fmtP(t.net)+'</b></div>'
     + PM.activeMethods().map(function(m){
         var v = (t.netByKey && t.netByKey[m.id] != null) ? t.netByKey[m.id] : 0;
@@ -269,7 +313,9 @@ $("printZBtn").addEventListener("click", async function(){
       }).join("")
     +'<div class="stat-line"><span>تحصيلات نقدية من العملاء</span><b>'+fmtP(col.cash)+'</b></div>'
     +'<div class="stat-line"><span>العُهدة الافتتاحية</span><b>'+fmtP(S.shift.opening_float||0)+'</b></div>'
+    +'<div class="stat-line"><span>صافي حركات الصندوق (مصروفات/سحب/تغذية)</span><b>'+(ec.cashMoves.net>=0?"+":"")+fmtP(ec.cashMoves.net)+'</b></div>'
     +'<div class="stat-line"><span>النقدية المتوقعة في الدرج</span><b>'+fmtP(expected)+'</b></div>';
+  buildDenomInputs();
   $("zCounted").value = "";
   $("zCalc").innerHTML = "";
   $("zModal").classList.remove("hidden");
@@ -281,7 +327,7 @@ $("zCounted").addEventListener("input", async function(){
   var list = await shiftSales();
   var t = shiftTotals(list);
   var col = await shiftCollections();
-  var expected = (S.shift?S.shift.opening_float||0:0) + cashLikeNet(t) + col.cash;
+  var expected = (await expectedCash(t, col)).expected;
   var counted = parseMoney(this.value);
   if(!this.value){ $("zCalc").innerHTML=""; return; }
   var diff = counted - expected;
@@ -303,20 +349,22 @@ $("zConfirmBtn").addEventListener("click", async function(){
   var list = await shiftSales();
   var t = shiftTotals(list);
   var col = await shiftCollections();
-  var expected = (S.shift.opening_float||0) + cashLikeNet(t) + col.cash;
-  var counted = parseMoney($("zCounted").value);
+  var ec2 = await expectedCash(t, col);
+  var expected = ec2.expected;
+  var denoms = readDenoms();
+  var counted = denomTotal(denoms) > 0 ? denomTotal(denoms) : parseMoney($("zCounted").value);
   var diff = counted - expected;
   var sh = Object.assign({}, S.shift, {
     status:"closed", closed_at:new Date().toISOString(), counted_cash:counted, expected_cash:expected,
     over_short:diff, invoice_count:t.count, net_total:t.net, sales_total:t.salesTotal, ret_total:t.retTotal,
-    collections_cash:col.cash, collections_card:col.card, collections_wallet:col.wallet, cash_total:t.cash, card_total:t.card, visa_total:t.visa, wallet_total:t.wallet, credit_total:t.credit, closed_by:S.user.name
+    denom_counts:denoms, cash_expense:ec2.cashMoves.expense, cash_withdraw:ec2.cashMoves.withdraw, cash_deposit:ec2.cashMoves.deposit, collections_cash:col.cash, collections_card:col.card, collections_wallet:col.wallet, cash_total:t.cash, card_total:t.card, visa_total:t.visa, wallet_total:t.wallet, credit_total:t.credit, closed_by:S.user.name
   });
   await idbTx(["shifts","audit","outbox"],"readwrite", function(tr){
     tr.objectStore("shifts").put(sh);
     auditRecord(tr, "shift", "إغلاق وردية — متوقع "+fmtPnum(expected)+" · معدود "+fmtPnum(counted)+" · فرق "+fmtPnum(diff), "shift:"+sh.id);
     if(isCloud()) outboxPut(tr, "shift_close", sh, sh.id);
   });
-  var html = await shiftReportHTML("Z", { expected:expected, counted:counted, diff:diff });
+  var html = await shiftReportHTML("Z", { expected:expected, counted:counted, diff:diff, denoms:denoms });
   S.shift = null;
   $("zModal").classList.add("hidden");
   await loadShift(); renderShiftChip(); renderShiftBanner(); renderShift();

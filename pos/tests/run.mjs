@@ -642,7 +642,7 @@ async function runSuite(root) {
 
   await test(L + "mobile tables: stacked cards, no letter-by-letter squeeze", () => {
     const css = fs.readFileSync(path.join(root.dir, "css", "app.css"), "utf8");
-    const mobile = css.slice(css.lastIndexOf("@media (max-width:760px)"));
+    const mobile = css.slice(css.indexOf("@media (max-width:760px)", css.indexOf("الهاتف: الجداول كروت مكدسة")));
     assert.ok(mobile.includes("grid-template-columns:minmax(0,1fr) minmax(0,1fr)"), "row becomes 2-col card grid");
     assert.ok(mobile.includes("content:attr(data-label)"), "column label above value");
     assert.ok(mobile.includes("word-break:normal"), "no letter-by-letter wrap");
@@ -731,6 +731,98 @@ async function runSuite(root) {
     const forms = html.match(/<form[^>]*>/g) || [];
     assert.ok(forms.filter(f => !f.includes('id="storeForm"'))
       .every(f => f.includes('autocomplete="off"')), "every non-login form autocomplete=off");
+  });
+
+  /* ----- build63: archive / audit EGP / user switch / machine session ----- */
+  const aud = loadFns(js("views", "audit.js"), ["auditDetailsEgp"]);
+  await test(L + "audit amounts shown in EGP not piasters", () => {
+    assert.deepEqual(aud.missing, []);
+    const f = aud.fns.auditDetailsEgp;
+    assert.ok(f("أمر شراء 135000 قرش").includes("جنيه"), "135000 piasters -> EGP");
+    assert.ok(!f("أمر شراء 135000 قرش").includes("135000"), "raw piasters gone");
+    assert.ok(!f("أمر شراء 135000 قرش").includes("قرش"), "no قرش label");
+    const both = f("تعديل أمر شراء 25000 -> 135000 قرش");
+    assert.ok(!both.includes("25000") && !both.includes("135000"), "both sides converted: " + both);
+    assert.equal(f("رفض أمر شراء رقم 3"), "رفض أمر شراء رقم 3", "no-amount text untouched");
+  });
+
+  await test(L + "archive unavailable products section + manager PIN + hidden from cashier list", () => {
+    const inv = fs.readFileSync(js("views", "inventory.js"), "utf8");
+    assert.ok(inv.includes('"archived", label:"الأصناف المؤرشفة"') || inv.includes('الأصناف المؤرشفة'), "archived section");
+    assert.ok(inv.includes("data-archive") && inv.includes("أرشفة"), "archive button");
+    assert.ok(inv.includes("(p.stock_milli||0)<=0"), "archive only for unavailable (out of stock)");
+    assert.ok(inv.includes("data-restore") && inv.includes("استرجاع"), "restore button");
+    assert.ok(inv.includes("requireManager(") && inv.includes("archiveProduct"), "manager PIN gate");
+    const api = fs.readFileSync(js("api.js"), "utf8");
+    assert.ok(api.includes("S.archivedProducts"), "archived split out of S.products");
+    assert.ok(api.includes("return !p.archived"), "cashier list excludes archived");
+  });
+
+  await test(L + "user switch refreshes list (new/reactivated appear immediately)", () => {
+    const auth = fs.readFileSync(js("auth.js"), "utf8");
+    assert.ok(auth.includes("refreshUsersForSwitch"), "switch refresh exists");
+    assert.ok(auth.includes("await refreshUsersForSwitch()"), "switch button refreshes first");
+    assert.ok(auth.includes("pos_users_list"), "refresh from server");
+    const usr = fs.readFileSync(js("views", "users.js"), "utf8");
+    assert.ok(usr.includes("refreshRememberUsers()"), "remember cache updated after user changes");
+  });
+
+  await test(L + "machine picker: same-device claim silent, no mid-session picker on user switch", () => {
+    const mp2 = loadFns(js("api.js"), ["machinePickerModel"], {});
+    const mine = mp2.fns.machinePickerModel([
+      { number: 1, name: "واحد", active: true, open_live: true, is_mine: true },
+      { number: 2, name: "اتنين", active: true, open_live: false, is_mine: false }]);
+    assert.equal(mine.direct, 1, "mine-open enters silently, no picker");
+    const api = fs.readFileSync(js("api.js"), "utf8");
+    assert.ok(api.includes("_machineEntered"), "entered flag");
+    assert.ok(api.includes("if(_machineEntered)"), "active session skips picker");
+    assert.ok(api.includes("same_device"), "same-device stale claim does not block");
+    const auth = fs.readFileSync(js("auth.js"), "utf8");
+    assert.ok(auth.includes("resetMachineEntry()"), "full logout resets, user switch does not");
+  });
+
+  /* ----- second cashier layout (switchable, remembered per device) ----- */
+  await test(L + "new design default + layouts 1/2 kept switchable in settings", () => {
+    const cs = fs.readFileSync(js("views", "cashier.js"), "utf8");
+    assert.ok(cs.includes('localStorage.getItem("pos_design")') && cs.includes('return "new"'), "new design is default");
+    assert.ok(cs.includes('localStorage.setItem("pos_layout"'), "toggle persists choice");
+    assert.ok(cs.includes('"layoutBtn"') && cs.includes("التصميم الجديد") && cs.includes("التصميم الأول"), "topbar toggle button");
+    const st = fs.readFileSync(js("views", "settings.js"), "utf8");
+    assert.ok(st.includes("designPickerCard") && st.includes("setPosDesign"), "settings design picker keeps old designs");
+    assert.ok(cs.includes('classList.toggle("pos2"'), "body.pos2 switch");
+    assert.ok(cs.includes("prod2") && cs.includes("pprice2") && cs.includes("pstock2"), "layout2 product card markup");
+    assert.ok(cs.includes("posLayout2() || !!q"), "layout2 grid always visible");
+    const cart = fs.readFileSync(js("views", "cart.js"), "utf8");
+    assert.ok(cart.includes("pos2Count"), "items count in total box");
+    const css = fs.readFileSync(path.join(root.dir, "css", "app.css"), "utf8");
+    assert.ok(css.includes("body.pos2 #view-pos .pos-layout"), "split-screen grid");
+    assert.ok(css.includes("body.pos2 #payBlock.hidden{display:block!important}"), "payment methods always shown in layout2");
+    assert.ok(css.includes(".cart-head,.pos2-count{display:none}"), "layout2 extras hidden in layout1");
+  });
+
+  /* ----- new functions .2: labels, cash moves, denominations, statement ----- */
+  await test(L + "denomTotal + cashMovesNet + statementRows + barcodeBars", () => {
+    const ex = loadFns(js("views", "extras.js"), ["denomTotal", "cashMovesNet", "barcodeBars"], { DENOMS: [200,100,50,20,10,5,1] });
+    assert.equal(ex.fns.denomTotal({200:2, 100:1, 5:3, 1:4}), 51900);
+    assert.equal(ex.fns.denomTotal({}), 0);
+    const net = ex.fns.cashMovesNet([
+      {kind:"expense", amount:14500}, {kind:"withdraw", amount:200000},
+      {kind:"deposit", amount:150000}, {kind:"bogus", amount:999}]);
+    assert.deepEqual([net.expense, net.withdraw, net.deposit, net.net, net.count], [14500, 200000, 150000, -64500, 3]);
+    assert.ok(ex.fns.barcodeBars("6281007041234").length >= 20);
+    const cu = loadFns(js("views", "customers.js"), ["statementRows"]);
+    const rows = cu.fns.statementRows([
+      {created_at:"2026-12-02", amount:-250000, kind:"payment"},
+      {created_at:"2026-12-01", amount:370000, kind:"sale"},
+      {created_at:"2026-12-03", amount:95000, kind:"sale"}]);
+    assert.deepEqual(rows.map(r => r.running), [370000, 120000, 215000]);
+    const idxPath = path.join(root.dir, "index.html");
+    if (fs.existsSync(idxPath)) {
+      const idx = fs.readFileSync(idxPath, "utf8");
+      assert.ok(idx.includes('data-view="labels"') && idx.includes('data-view="cash"') && idx.includes('id="zDenoms"'), "nav + denom host");
+    }
+    const sh = fs.readFileSync(js("views", "shift.js"), "utf8");
+    assert.ok(sh.includes("shiftCashMoves") && sh.includes("denom_counts"), "shift expected includes cash moves + denoms");
   });
 
 }

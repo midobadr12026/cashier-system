@@ -800,6 +800,31 @@ async function runSuite(root) {
     assert.ok(css.includes(".cart-head,.pos2-count{display:none}"), "layout2 extras hidden in layout1");
   });
 
+  /* ----- new functions .2: labels, cash moves, denominations, statement ----- */
+  await test(L + "denomTotal + cashMovesNet + statementRows + barcodeBars", () => {
+    const ex = loadFns(js("views", "extras.js"), ["denomTotal", "cashMovesNet", "barcodeBars"], { DENOMS: [200,100,50,20,10,5,1] });
+    assert.equal(ex.fns.denomTotal({200:2, 100:1, 5:3, 1:4}), 51900);
+    assert.equal(ex.fns.denomTotal({}), 0);
+    const net = ex.fns.cashMovesNet([
+      {kind:"expense", amount:14500}, {kind:"withdraw", amount:200000},
+      {kind:"deposit", amount:150000}, {kind:"bogus", amount:999}]);
+    assert.deepEqual([net.expense, net.withdraw, net.deposit, net.net, net.count], [14500, 200000, 150000, -64500, 3]);
+    assert.ok(ex.fns.barcodeBars("6281007041234").length >= 20);
+    const cu = loadFns(js("views", "customers.js"), ["statementRows"]);
+    const rows = cu.fns.statementRows([
+      {created_at:"2026-12-02", amount:-250000, kind:"payment"},
+      {created_at:"2026-12-01", amount:370000, kind:"sale"},
+      {created_at:"2026-12-03", amount:95000, kind:"sale"}]);
+    assert.deepEqual(rows.map(r => r.running), [370000, 120000, 215000]);
+    const idxPath = path.join(root.dir, "index.html");
+    if (fs.existsSync(idxPath)) {
+      const idx = fs.readFileSync(idxPath, "utf8");
+      assert.ok(idx.includes('data-view="labels"') && idx.includes('data-view="cash"') && idx.includes('id="zDenoms"'), "nav + denom host");
+    }
+    const sh = fs.readFileSync(js("views", "shift.js"), "utf8");
+    assert.ok(sh.includes("shiftCashMoves") && sh.includes("denom_counts"), "shift expected includes cash moves + denoms");
+  });
+
 }
 
 for (const root of roots) await runSuite(root);

@@ -645,6 +645,8 @@ async function flushOutbox(silent){
         else if(row.kind==="exchange"){ var xres = await sbRpc("pos_exchange_v2", {p_token:S.sbToken, p_payload:row.payload, p_approval:normApproval(row.payload.approval||drainApproval||null, row.ref_id)}); try{ await applyExchangePays(row.payload, xres); }catch(e){ console.error("[api:flushOutbox:apply-exchange-pays]", e); toast("الاستبدال وصل السيرفر، بس طرق الدفع ما اتحدّثتش على الجهاز."); } }
         else if(row.kind==="shift_open") await sbRpc("pos_shift_open", {p_token:S.sbToken, p_payload:row.payload});
         else if(row.kind==="shift_close") await sbRpc("pos_shift_close", {p_token:S.sbToken, p_payload:row.payload});
+        else if(row.kind==="cash_move") await sbRpc("pos_cash_move", {p_token:S.sbToken, p_payload:row.payload});
+        else if(row.kind==="cash_move_delete") await sbRpc("pos_cash_move_delete", {p_token:S.sbToken, p_id:row.payload.id});
         else if(row.kind==="audit") await sbRpc("pos_audit", {p_token:S.sbToken, p_payload:row.payload});
         else if(row.kind==="void") await sbRpc("pos_void", {p_token:S.sbToken, p_payload:row.payload, p_approval:normApproval(row.payload.approval||drainApproval||null, row.ref_id)});
         else if(row.kind==="product") await sbRpc("pos_product_upsert", {p_token:S.sbToken, p_payload:row.payload});
@@ -1087,7 +1089,7 @@ async function deviceSnapshotTake(){
   try{
     var now = new Date(), day = _devBkDay(now), sid = S.store ? S.store.id : null;
     var data = { at:now.toISOString(), day:day, store:S.store?{id:S.store.id,name:S.store.name}:null, counts:{} };
-    var tables = ["products","customers","customer_ledger","sales","sale_items","shifts","outbox","audit"];
+    var tables = ["products","customers","customer_ledger","sales","sale_items","shifts","outbox","audit","cash_moves"];
     for(var i=0;i<tables.length;i++){
       var rows = await dbAll(tables[i]);
       if(sid) rows = rows.filter(function(r){ return !r.store_id || r.store_id === sid; });
