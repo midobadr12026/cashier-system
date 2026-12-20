@@ -287,6 +287,7 @@ function renderInventory(opts){
   });
   var ab = $("invBody").querySelectorAll("[data-archive]");
   for(var k=0;k<ab.length;k++) ab[k].addEventListener("click", function(){ archiveProduct(this.getAttribute("data-archive"), true); });
+  if($("archivedJumpBtn")) $("archivedJumpBtn").textContent = "الأصناف المؤرشفة ("+fmtN((S.archivedProducts||[]).length)+") — استرجاع";
   renderArchived();
 }
 
@@ -349,6 +350,8 @@ $("invSearch").addEventListener("input", function(){ window.__invShown = INV_PAG
 
 
 $("addProdBtn").addEventListener("click", function(){ openProdModal(null); });
+/* زرار واضح في شريط الأصناف يوصل لقسم المؤرشفة والاسترجاع في كل التصميمات */
+if($("archivedJumpBtn")) $("archivedJumpBtn").addEventListener("click", function(){ invTab("archived"); });
 
 
 /* الوحدة هي وحدة البيع للصنف: الكمية وحد التنبيه والاسعار كلها بنفس الوحدة.

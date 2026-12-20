@@ -839,6 +839,23 @@ async function runSuite(root) {
     }
   });
 
+  await test(L + "offline shell: no CDN/fonts, archived restore visible, no Saudi demo", () => {
+    const idxPath = path.join(root.dir, "index.html");
+    if (fs.existsSync(idxPath)) {
+      const idx = fs.readFileSync(idxPath, "utf8");
+      assert.ok(!/tailwind|fonts\.googleapis|fonts\.gstatic/i.test(idx), "no Tailwind/Google Fonts");
+      assert.ok(idx.includes('id="archivedJumpBtn"') && idx.includes("الأصناف المؤرشفة"), "archived restore button in products toolbar");
+      assert.ok(!/العتيبي|ر\.س|ZATCA/.test(idx), "no Saudi demo in shell");
+    }
+    const css = fs.readFileSync(path.join(root.dir, "css", "app.css"), "utf8");
+    assert.ok(!/Cairo|Tajawal/.test(css) && css.includes("system-ui"), "system fonts only");
+    const sw = fs.readFileSync(path.join(root.dir, "sw.js"), "utf8");
+    for (const f of ["extras.js","promotions.js","promo.js"]) assert.ok(sw.includes(f), "precache "+f);
+    const inv = fs.readFileSync(js("views", "inventory.js"), "utf8");
+    assert.ok(inv.includes("archivedJumpBtn") && inv.includes('invTab("archived")'), "button opens archived section");
+    assert.ok(inv.includes("data-restore") && inv.includes("requireManager"), "restore with manager PIN");
+  });
+
 }
 
 for (const root of roots) await runSuite(root);

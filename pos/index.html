@@ -2,13 +2,13 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8" />
-<!-- سياسة أمان المحتوى (CSP): الافتراضي من نفس الموقع بس، والاتصال مسموح لمشروع Supabase بتاع المحل وخطوط Google بس.
+<!-- سياسة أمان المحتوى (CSP): الافتراضي من نفس الموقع بس، والاتصال مسموح لمشروع Supabase بتاع المحل ومن غير أي خطوط أو CDN خارجي (خطوط نظام الجهاز) عشان الشاشة تشتغل أوفلاين.
      'unsafe-inline' لازمة حالياً عشان سكربت الثيم والسكربت اللي في آخر الصفحة والستايلات inline الموجودة أصلاً؛
      شيلها محتاج نقل السكربتات والستايلات دي لملفات خارجية الأول. لو مشروع Supabase اتغيّر لازم تحدّث connect-src هنا.
-     CSP: same-origin by default; connect only to this store's Supabase project; Google Fonts is the only external source.
+     CSP: same-origin by default; connect only to this store's Supabase project; No external fonts/CDN: system fonts only, shell works offline.
      'unsafe-inline' is required by the existing inline theme/end scripts and inline styles; removing it
      requires moving those to external files first. Changing the Supabase project requires updating connect-src. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; connect-src 'self' https://javdpzrooqbubpxcsvas.supabase.co wss://javdpzrooqbubpxcsvas.supabase.co; worker-src 'self' blob:; manifest-src 'self'; base-uri 'self'; form-action 'self'" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; connect-src 'self' https://javdpzrooqbubpxcsvas.supabase.co wss://javdpzrooqbubpxcsvas.supabase.co; worker-src 'self' blob:; manifest-src 'self'; base-uri 'self'; form-action 'self'" />
 <script>
 /* الثيم المختار بيتطبق قبل أول رسم عشان مفيش وميض */
 try{ var _t = localStorage.getItem("pos_theme"); if(_t === "light" || _t === "dark") document.documentElement.setAttribute("data-theme", _t); }catch(e){}
@@ -17,9 +17,6 @@ try{ var _t = localStorage.getItem("pos_theme"); if(_t === "light" || _t === "da
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="data:," />
 <title>Mobile store</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800;900&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0f7a56" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -398,6 +395,7 @@ try{ var _t = localStorage.getItem("pos_theme"); if(_t === "light" || _t === "da
           <input id="invSearch" placeholder="بحث في المخزون…" style="max-width:240px" autocomplete="off" type="search" name="q-invsearch" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-form-type="other" />
           <button class="btn-green" id="qcOpenBtn">+ تكويد منتج</button>
           <button class="btn-ghost" id="addProdBtn">+ إضافة منتج</button>
+          <button class="btn-ghost" id="archivedJumpBtn" type="button">الأصناف المؤرشفة — استرجاع</button>
         </div>
         <div class="table-wrap"><table>
           <thead><tr><th>الصنف</th><th>الباركود / الكود</th><th>الوحدة</th><th>سعر الشراء</th><th>سعر البيع</th><th>الكمية</th><th>حد النقص</th><th>الحالة</th><th></th></tr></thead>
